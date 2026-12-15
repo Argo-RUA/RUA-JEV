@@ -43,6 +43,7 @@ def main():
     ap.add_argument("--think-max", type=int, default=4096)
     ap.add_argument("--modes", default="prefill_1tok,no_think,think")
     ap.add_argument("--tag", default="")
+    ap.add_argument("--gpu-mem", type=float, default=0.80, help="vLLM gpu_memory_utilization")
     args = ap.parse_args()
 
     from transformers import AutoProcessor
@@ -67,7 +68,7 @@ def main():
         p = proc.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, enable_thinking=think)
         return {"prompt": p, "multi_modal_data": {"image": [s["ag"], s["wr"]]}}
 
-    llm = LLM(model=args.model, gpu_memory_utilization=0.80, max_model_len=max(8192, args.think_max + 1024),
+    llm = LLM(model=args.model, gpu_memory_utilization=args.gpu_mem, max_model_len=max(8192, args.think_max + 1024),
               limit_mm_per_prompt={"image": 2}, seed=0)
     modes = {
         "prefill_1tok": (False, SamplingParams(temperature=0.0, min_tokens=1, max_tokens=1, ignore_eos=True)),
