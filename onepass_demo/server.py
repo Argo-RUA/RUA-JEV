@@ -69,8 +69,10 @@ RUNTIME_CFG: Dict[str, Any] = {
     "sim_root": DEFAULT_SIM_ROOT,
     "mujoco_gl": os.environ.get("MUJOCO_GL", "osmesa"),
     # Live frames streamed to the browser while the arm moves (display only; model inputs are unaffected).
-    "stream_size": 768,
-    "stream_quality": 88,
+    # Sized to stay within ~1 MB/s so remote viewers (e.g. over an SSH tunnel) do not fall behind.
+    "stream_size": 640,
+    "stream_quality": 85,
+    "stream_wrist_size": 320,
 }
 
 MODEL_PRESETS: Dict[str, Dict[str, Any]] = {
@@ -84,11 +86,9 @@ MODEL_PRESETS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-# Whisper silence hallucination filter ONLY (zero action/translation rules!)
-WHISPER_PROMPT_TEXT = (
-    "简体中文桌面指令：红酒瓶、黑碗、红色盘子、蓝色奶油奶酪、灶台开关、"
-    "中间抽屉、最上层抽屉、木柜顶部、酒架、松开、关上、放进去"
-)
+# Whisper decoding prompt: only nudges Whisper-small toward simplified-Chinese Mandarin output.
+# Keep it short; a long vocabulary list biased Whisper-small toward wrong homophones (e.g. 瓶子 -> 瓢子).
+WHISPER_PROMPT_TEXT = "以下是普通话的句子。"
 
 VOICE_HALLUCINATION_SUBSTRINGS = (
     "字幕", "索兰娅", "优优", "点赞", "订阅", "感谢观看", "谢谢观看", "感谢收看",
@@ -919,6 +919,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
                         "stream_every_n": state["stream_every_n"],
                         "stream_size": RUNTIME_CFG["stream_size"],
                         "stream_quality": RUNTIME_CFG["stream_quality"],
+                        "stream_wrist_size": RUNTIME_CFG["stream_wrist_size"],
                     },
                     _on_frame,
                 )
@@ -1193,8 +1194,9 @@ def main() -> None:
     parser.add_argument("--sim-python", type=str, default=DEFAULT_SIM_PYTHON, help="Python executable that has LIBERO / robosuite / MuJoCo installed")
     parser.add_argument("--sim-root", type=str, default=DEFAULT_SIM_ROOT, help="Optional directory containing LIBERO & libero_config")
     parser.add_argument("--mujoco-gl", type=str, default=RUNTIME_CFG["mujoco_gl"], choices=("osmesa", "egl", "glfw"))
-    parser.add_argument("--stream-size", type=int, default=768, help="Pixel size of live frames streamed to the browser (display only)")
-    parser.add_argument("--stream-quality", type=int, default=88, help="JPEG quality of streamed frames")
+    parser.add_argument("--stream-size", type=int, default=640, help="Pixel size of the main live view streamed to the browser (display only)")
+    parser.add_argument("--stream-wrist-size", type=int, default=320, help="Pixel size of the streamed wrist view (shown as a small inset)")
+    parser.add_argument("--stream-quality", type=int, default=85, help="JPEG quality of streamed frames")
     parser.add_argument("--no-preload", action="store_true", help="Lazy-load model weights on first request instead of at startup")
     args = parser.parse_args()
 
@@ -1205,6 +1207,7 @@ def main() -> None:
     RUNTIME_CFG["mujoco_gl"] = args.mujoco_gl
     RUNTIME_CFG["stream_size"] = args.stream_size
     RUNTIME_CFG["stream_quality"] = args.stream_quality
+    RUNTIME_CFG["stream_wrist_size"] = args.stream_wrist_size
     ASR_MGR.model_dir = args.whisper_model
 
     if not args.no_preload and os.path.isfile(args.ckpt_path):

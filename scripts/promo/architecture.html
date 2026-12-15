@@ -186,7 +186,7 @@
 <div class="why" style="left:56px;"><div class="n">01</div><div class="h">No token loop</div>
   <div class="p">The 4B backbone runs once per decision. The baseline runs it ~133 more times, one token after another, and each step waits for the previous one.</div></div>
 <div class="why" style="left:574px;"><div class="n">02</div><div class="h">No 248K-vocabulary projection</div>
-  <div class="p">Actions are read from hidden states, so the lm_head (2560 × 248K) is never computed. Coordinates come from a heatmap instead of digits spelled out as text.</div></div>
+  <div class="p">Actions come from hidden states, so the 2560 × 248K lm_head is never run. Coordinates come from a heatmap, not digits written as text.</div></div>
 <div class="why" style="left:1092px;"><div class="n">03</div><div class="h">The sequential part is tiny</div>
   <div class="p">Up to 4 action slots are still decoded in order, but by a 5.25M head (0.12% of the backbone) that takes 8.7 ms in total.</div></div>
 

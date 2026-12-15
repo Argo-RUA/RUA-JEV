@@ -72,12 +72,14 @@ def _jpeg_bytes(rgb: np.ndarray, quality: int = 80) -> bytes:
     return buf.getvalue()
 
 
-def _render_live_pair(sim: Any, size: int = 320, quality: int = 76) -> Tuple[bytes, bytes]:
+def _render_live_pair(sim: Any, size: int = 320, quality: int = 76, wrist_size: int = 0) -> Tuple[bytes, bytes]:
+    """Render the two display views. The wrist view is shown as a small inset, so it can use a smaller size."""
+    ws = int(wrist_size) or int(size)
     ag = np.flipud(
         sim.render(width=size, height=size, camera_name="agentview", depth=False)
     )
     wr = np.flipud(
-        sim.render(width=size, height=size, camera_name="robot0_eye_in_hand", depth=False)
+        sim.render(width=ws, height=ws, camera_name="robot0_eye_in_hand", depth=False)
     )
     return _jpeg_bytes(ag, quality=quality), _jpeg_bytes(wr, quality=quality)
 
@@ -139,7 +141,11 @@ class StreamingDemoEnv:
         self.custom_instruction: Optional[str] = None
         self.stream_size: int = 320
         # Resolution of the frames sent to the web UI (model inputs stay at image_size).
-        self.display_size: int = int(os.environ.get("ONEPASS_DISPLAY_SIZE", "768"))
+        self.display_size: int = int(os.environ.get("ONEPASS_DISPLAY_SIZE", "640"))
+        self.display_wrist_size: int = int(os.environ.get("ONEPASS_DISPLAY_WRIST_SIZE", "320"))
+        # Last display frames (agent, wrist JPEG). Reused when the scene has not changed since they were
+        # rendered, so switching commands does not pay for two extra CPU renders before planning.
+        self.last_display: Optional[Tuple[bytes, bytes]] = None
 
     def _is_cancelled(self) -> bool:
         return bool(self.cancel_path) and os.path.exists(self.cancel_path)
@@ -166,14 +172,16 @@ class StreamingDemoEnv:
                 out[suite] = [{"task_id": 0, "language": f"Error: {exc}"}]
         return out
 
-    def _pack_obs(self, proprio: Dict[str, Any], scene_reused: bool = False) -> Dict[str, Any]:
+    def _pack_obs(self, proprio: Dict[str, Any], scene_reused: bool = False, fresh_display: bool = True) -> Dict[str, Any]:
         ag_rgb = self.env.snapshots["agentview"].rgb
         wr_rgb = self.env.snapshots["robot0_eye_in_hand"].rgb
         inst = self.custom_instruction if self.custom_instruction else str(self.env.instruction)
-        try:
-            ag_jpg, wr_jpg = _render_live_pair(self.env.scene.sim, size=self.display_size, quality=90)
-        except Exception:
-            ag_jpg, wr_jpg = _jpeg_bytes(ag_rgb, quality=84), _jpeg_bytes(wr_rgb, quality=84)
+        if fresh_display or self.last_display is None:
+            try:
+                self.last_display = _render_live_pair(self.env.scene.sim, size=self.display_size, quality=88, wrist_size=self.display_wrist_size)
+            except Exception:
+                self.last_display = (_jpeg_bytes(ag_rgb, quality=84), _jpeg_bytes(wr_rgb, quality=84))
+        ag_jpg, wr_jpg = self.last_display
         return {
             "instruction": inst,
             "default_instruction": str(self.env.instruction),
@@ -364,7 +372,7 @@ class StreamingDemoEnv:
                     self.env.scene.env.horizon = max(int(self.env.scene.env.horizon), int(getattr(self.env.scene.env, "timestep", 0)) + 2000)
         proprio = self.env.get_proprio()
         self.last_receipt_text = format_receipt_text("init", 0, 0, [], proprio)
-        return self._pack_obs(proprio, scene_reused=True)
+        return self._pack_obs(proprio, scene_reused=True, fresh_display=False)
 
     def get_world_state(self) -> Dict[str, Any]:
         """Return 3D MuJoCo tabletop body/joint state for quantitative Demo evaluation (eval-only)."""
@@ -424,6 +432,7 @@ class StreamingDemoEnv:
         stream_every_n: int = 3,
         stream_size: int = 320,
         stream_quality: int = 74,
+        stream_wrist_size: int = 0,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """
         Execute an action block identically to `LiberoSystem0Env.execute_block`,
@@ -573,7 +582,8 @@ class StreamingDemoEnv:
 
                 # Stream crisp live RGB frames every `stream_every_n` physics steps!
                 if (step_i % stream_every_n == 0) or step_done:
-                    ag_jpg, wr_jpg = _render_live_pair(sim, size=stream_size, quality=int(stream_quality))
+                    ag_jpg, wr_jpg = _render_live_pair(sim, size=stream_size, quality=int(stream_quality), wrist_size=int(stream_wrist_size))
+                    self.last_display = (ag_jpg, wr_jpg)
                     eef_cur, _, gap_cur = MotionController._tool(env.obs)
                     _send_frame(
                         self.resp_fd,
@@ -754,7 +764,7 @@ class StreamingDemoEnv:
                 for r in receipts
             ],
         }
-        return self._pack_obs(proprio, scene_reused=True), wire_res
+        return self._pack_obs(proprio, scene_reused=True, fresh_display=False), wire_res
 
     def close(self) -> None:
         if self.env is not None:
@@ -810,6 +820,7 @@ def main() -> None:
                     stream_every_n=int(msg.get("stream_every_n", 3)),
                     stream_size=int(msg.get("stream_size", 320)),
                     stream_quality=int(msg.get("stream_quality", 74)),
+                    stream_wrist_size=int(msg.get("stream_wrist_size", 0)),
                 )
                 _send_frame(args.resp_fd, {"ok": True, "obs": obs, "result": res})
             elif cmd == "close":

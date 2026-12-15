@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>RUA-JEV live demo composer</title>
+<!-- Deterministic composer for the live screen recording (record_live.mjs + build_live_manifest.mjs).
+     Exposes window.seek(t) / window.TOTAL / window.READY for capture.mjs (--html live_compose.html). -->
+<style>
+  :root {
+    --bg: #f5f5f3; --surface: #fff; --line: #e6e4df; --text: #1a1917; --muted: #77736b; --faint: #a8a39a;
+    --accent: #2457d6; --accent-soft: #eaf0fd; --ok: #1f8a4c; --ok-soft: #e7f5ec; --gray-soft: #efeee9;
+    --font: "Inter", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+  body { font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; position: relative; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+
+  /* recording card */
+  .rec { position: absolute; left: 44px; top: 64px; width: 1267px; height: 950px; border-radius: 18px; overflow: hidden;
+         border: 1px solid var(--line); background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.04), 0 24px 60px rgba(0,0,0,.10); }
+  .rec img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .rec-tag { position: absolute; left: 44px; top: 22px; font-size: 14px; color: var(--muted); display: flex; gap: 10px; align-items: center; }
+  .rec-tag .dot { width: 9px; height: 9px; border-radius: 50%; background: #d33; box-shadow: 0 0 0 4px rgba(221,51,51,.15); }
+
+  /* right panel */
+  .side { position: absolute; left: 1351px; top: 64px; width: 525px; height: 950px; display: flex; flex-direction: column; gap: 18px; }
+  .eyebrow { font-size: 13px; letter-spacing: .28em; color: var(--muted); font-weight: 600; }
+  .h { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; margin-top: 8px; line-height: 1.2; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+  .clock { display: flex; align-items: center; justify-content: space-between; }
+  .clock .k { font-size: 12.5px; color: var(--muted); font-weight: 600; letter-spacing: .04em; }
+  .clock .v { font-family: var(--mono); font-size: 34px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .badge { font-size: 16px; font-weight: 700; border-radius: 999px; padding: 8px 16px; white-space: nowrap; }
+  .badge.rt { background: var(--ok-soft); color: var(--ok); }
+  .badge.fast { background: var(--gray-soft); color: var(--muted); }
+  .badge .sub { display: block; font-size: 11.5px; font-weight: 600; opacity: .8; text-align: center; margin-top: 1px; }
+
+  .now .sec { font-size: 13px; color: var(--accent); font-weight: 700; }
+  .now .said { font-size: 13px; color: var(--muted); margin-top: 12px; font-weight: 600; }
+  .now .text { font-size: 30px; font-weight: 800; margin-top: 6px; min-height: 42px; letter-spacing: -0.01em; }
+  .now .text .caret { display: inline-block; width: 3px; height: 30px; background: var(--accent); vertical-align: -4px; margin-left: 3px; }
+  .steps { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .step { display: flex; align-items: center; gap: 10px; font-size: 15.5px; opacity: 0; transform: translateY(4px); transition: none; }
+  .step.on { opacity: 1; transform: none; }
+  .step .i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; flex: none; background: var(--gray-soft); color: var(--muted); }
+  .step.hl .i { background: var(--accent); color: #fff; }
+  .step.ok .i { background: var(--ok); color: #fff; }
+  .step b { font-weight: 700; }
+  .step .r { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .step.hl .r { color: var(--accent); font-weight: 700; }
+
+  .list { flex: 1; }
+  .list .t { font-size: 12.5px; color: var(--muted); font-weight: 600; letter-spacing: .04em; margin-bottom: 8px; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 15px; color: var(--faint); border-top: 1px solid #f1efeb; }
+  .item:first-of-type { border-top: 0; }
+  .item .c { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #dcd9d2; flex: none; position: relative; }
+  .item.cur { color: var(--text); font-weight: 700; }
+  .item.cur .c { border-color: var(--accent); }
+  .item.done { color: var(--text); }
+  .item.done .c { border-color: var(--ok); background: var(--ok); }
+  .item.done .c::after { content: ""; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+  .item .ms { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .item .gs { font-size: 11.5px; color: var(--faint); margin-left: 6px; font-weight: 500; }
+  .foot { font-size: 12px; color: var(--faint); line-height: 1.5; }
+
+  /* cards */
+  .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .big { font-size: 76px; font-weight: 800; letter-spacing: -0.03em; }
+  .lede { font-size: 24px; color: var(--muted); margin-top: 18px; }
+  .chips { display: flex; gap: 12px; margin-top: 30px; }
+  .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 9px 18px; font-size: 17px; color: var(--muted); }
+  .chip.k { border-color: #cfdcfb; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .stats { display: grid; grid-template-columns: repeat(4, 260px); margin-top: 40px; border-top: 1px solid var(--line); }
+  .stat { padding-top: 22px; }
+  .stat .n { font-size: 52px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .stat .n small { font-size: 22px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+  .stat .k { font-size: 16px; color: var(--muted); margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="scene" id="sTitle"><div class="center">
+  <div class="eyebrow">RUA-JEV · 实时演示</div>
+  <div class="big" style="margin-top:16px">对它说话，它就动起来</div>
+  <div class="lede">浏览器实时录屏 · 语音识别、模型决策、仿真执行全部现场运行</div>
+  <div class="chips"><span class="chip k">OnePass-RUA-4B-Preview</span><span class="chip">单次前向 · 0 decode token</span><span class="chip">LIBERO-Goal 仿真</span></div>
+  <div class="foot" style="margin-top:44px">本片无声。语音指令由中文语音合成（TTS）生成后送入网页的麦克风通道；画面中每段都标注了真实播放速度。</div>
+</div></div>
+
+<div class="scene" id="sMain">
+  <div class="rec-tag"><span class="dot"></span>浏览器录屏 · http://localhost · 网页即仓库中的 onepass_demo/web</div>
+  <div class="rec"><img id="frame" /></div>
+  <div class="side">
+    <div><div class="eyebrow">RUA-JEV · LIVE</div><div class="h">说一句话，<br/>一次前向就开始动</div></div>
+    <div class="card clock"><div><div class="k">录屏计时（真实时间）</div><div class="v" id="clock">00:00.0</div></div><div class="badge rt" id="speed">实时 1×</div></div>
+    <div class="card now">
+      <div class="sec" id="sec"></div>
+      <div class="said">语音指令</div>
+      <div class="text" id="said"></div>
+      <div class="steps" id="steps"></div>
+    </div>
+    <div class="card list"><div class="t">本段演示</div><div id="list"></div></div>
+    <div class="foot">延迟为页面实际收到的数值：Whisper 识别与 OnePass 单次决策（模型前向 + 动作头，H20 · batch 1）。录屏端经 SSH 隧道访问服务器。</div>
+  </div>
+</div>
+
+<div class="scene" id="sEnd"><div class="center">
+  <div class="eyebrow">RUA-JEV · 实时演示</div>
+  <div class="big" style="font-size:60px; margin-top:14px">每一句话，一次前向</div>
+  <div class="stats" id="stats"></div>
+  <div class="chips" style="margin-top:44px"><span class="chip k">RUA-JEV · 代码与网页 Demo 开源</span><span class="chip">OnePass-RUA-4B-Preview</span></div>
+</div></div>
+
+<script src="live_manifest.js"></script>
+<script>
+const L = window.LIVE, $ = (id) => document.getElementById(id);
+const TITLE = 3.2, END = 4.2;
+const cmds = L.cmds;
+
+// ---- timeline: source-time segments with playback speed ----
+const segs = [];
+const push = (a, b, speed, kind) => { if (b - a > 0.05) segs.push({ a, b, speed, kind }); };
+for (let k = 0; k < cmds.length; k++) {
+  const c = cmds[k], p0 = c.plans[0].t;
+  const rtA = Math.max(c.said, c.asr_t - 0.5), rtB = p0 + 1.4;
+  const prevEnd = k ? cmds[k - 1].end + 1.0 : Math.max(0, c.said - 1.2);
+  push(prevEnd, c.said - 0.3, 4, k ? "wait" : "lead");
+  push(c.said - 0.3, rtA, 2, "speak");
+  push(rtA, rtB, 1, "rt");
+  push(rtB, c.end + 1.0, 2, "exec");
+}
+let acc = TITLE;
+for (const s of segs) { s.o = acc; acc += (s.b - s.a) / s.speed; s.oe = acc; }
+const MAIN_END = acc, TOTAL = MAIN_END + END;
+window.TOTAL = TOTAL;
+
+function srcAt(t) {
+  if (t <= TITLE) return segs[0].a;
+  for (const s of segs) if (t < s.oe) return { ts: s.a + (t - s.o) * s.speed, seg: s };
+  const s = segs[segs.length - 1];
+  return { ts: s.b, seg: s };
+}
+
+// ---- frames ----
+const frameAt = (ts) => {
+  const ms = ts * 1000; let lo = 0, hi = L.frames.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (L.frames[mid] <= ms) lo = mid; else hi = mid - 1; }
+  return L.frames[lo];
+};
+const frameUrl = (rel) => `${L.dir}/${rel + Math.round(L.t0_epoch || 0)}.jpg`;
+
+// ---- static content ----
+const secOf = (k) => L.sections.find((s) => k >= s.from && k <= s.to);
+$("list").innerHTML = cmds.map((c, k) => {
+  const s = secOf(k), first = s && s.from === k;
+  return (first ? `<div style="font-size:12px;color:var(--faint);margin:${k ? 10 : 0}px 0 2px">${s.title}</div>` : "") +
+    `<div class="item" id="it${k}"><span class="c"></span><span>「${c.text}」</span><span class="ms" id="itm${k}"></span></div>`;
+}).join("");
+const allPlans = cmds.flatMap((c) => c.plans.map((p) => p.vlm_ms)).sort((a, b) => a - b);
+const median = allPlans[Math.floor(allPlans.length / 2)];
+$("stats").innerHTML = [
+  [cmds.length, "句", "语音指令，全部完成"],
+  [allPlans.length, "次", "模型决策（每次一次前向）"],
+  [Math.round(median), "ms", "单次决策中位数"],
+  [Math.round(allPlans[0]) + "–" + Math.round(allPlans[allPlans.length - 1]), "ms", "单次决策范围"],
+].map(([n, u, k]) => `<div class="stat"><div class="n">${n}<small>${u}</small></div><div class="k">${k}</div></div>`).join("");
+
+function fmtClock(ts) {
+  const m = Math.floor(ts / 60), s = ts - m * 60;
+  return `${String(m).padStart(2, "0")}:${s.toFixed(1).padStart(4, "0")}`;
+}
+
+function setScene(id, op) { $(id).style.opacity = op; }
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
+let lastSrc = null;
+async function seek(t) {
+  setScene("sTitle", t < TITLE ? clamp01((TITLE - t) / 0.4) : 0);
+  setScene("sEnd", t > MAIN_END ? clamp01((t - MAIN_END) / 0.5) : 0);
+  setScene("sMain", t < TITLE ? clamp01((t - (TITLE - 0.4)) / 0.4) : (t > MAIN_END ? clamp01(1 - (t - MAIN_END) / 0.5) : 1));
+  if (t >= TITLE - 0.4 && t <= MAIN_END + 0.5) {
+    const { ts, seg } = t <= TITLE ? { ts: segs[0].a, seg: segs[0] } : srcAt(Math.min(t, MAIN_END - 1e-3));
+    const src = frameUrl(frameAt(ts));
+    if (src !== lastSrc) { const img = $("frame"); img.src = src; lastSrc = src; await img.decode().catch(() => {}); }
+    $("clock").textContent = fmtClock(ts);
+    const sp = $("speed");
+    if (seg.speed === 1) { sp.className = "badge rt"; sp.innerHTML = `实时 1×<span class="sub">识别完成 → 机械臂开始动</span>`; }
+    else { sp.className = "badge fast"; sp.innerHTML = `${seg.speed}× 加速<span class="sub">${{ speak: "说话 / 断句中", exec: "机械臂执行中", wait: "等待 / 重置场景", lead: "准备" }[seg.kind] || ""}</span>`; }
+
+    // current command
+    let k = 0;
+    for (let i = 0; i < cmds.length; i++) if (ts >= cmds[i].said - 0.3) k = i;
+    const c = cmds[k];
+    const s = secOf(k);
+    $("sec").textContent = s ? s.title : "";
+    const prog = clamp01((ts - c.said) / Math.max(0.5, c.dur * 0.85));
+    const shown = ts < c.said - 0.3 ? "" : c.text.slice(0, Math.ceil(c.text.length * prog));
+    $("said").innerHTML = shown ? `「${shown}${prog < 1 ? "" : "」"}` + (prog < 1 ? `<span class="caret"></span>` : "") : `<span style="color:var(--faint);font-weight:600;font-size:22px">等待指令…</span>`;
+    const rows = [];
+    if (c.asr_t !== null) rows.push({ on: ts >= c.asr_t, hl: false, i: "听", label: `Whisper 识别为「${c.asr_text.replace(/[。．.]$/, "")}」`, r: `${Math.round(c.asr_ms)} ms` });
+    c.plans.forEach((p, j) => rows.push({
+      on: ts >= p.t, hl: ts >= p.t && ts < (c.plans[j + 1]?.t ?? c.end),
+      i: String(j + 1), label: p.ops.length === 1 && p.ops[0] === "完成" ? "判断已完成，自主停止" : `一次前向输出 ${p.n} 步：${p.ops.join(" → ")}`, r: `${Math.round(p.vlm_ms)} ms`,
+    }));
+    rows.push({ on: c.end !== null && ts >= c.end, hl: false, ok: true, i: "✓", label: "执行完成", r: c.end !== null ? `${(c.end - c.asr_t).toFixed(1)} s` : "" });
+    $("steps").innerHTML = rows.map((r) => `<div class="step ${r.on ? "on" : ""} ${r.hl ? "hl" : ""} ${r.ok && r.on ? "ok" : ""}"><span class="i">${r.i}</span><span>${r.label}</span><span class="r">${r.r}</span></div>`).join("");
+
+    cmds.forEach((cc, i) => {
+      const el = $("it" + i);
+      const done = cc.end !== null && ts >= cc.end;
+      el.className = "item " + (done ? "done" : i === k && ts >= cc.said - 0.3 ? "cur" : "");
+      $("itm" + i).innerHTML = ts >= cc.plans[0].t ? `首次决策 ${Math.round(cc.plans[0].vlm_ms)} ms` : "";
+    });
+  }
+}
+window.seek = seek;
+L.t0_epoch = L.t0_epoch || 0;
+Promise.resolve(seek(0)).then(() => { window.READY = true; });
+</script>
+</body>
+</html>
