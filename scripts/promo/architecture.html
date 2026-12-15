@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>OnePass-RUA architecture</title>
+<!-- Architecture / "why it is fast" figure. 1600x1000 CSS px; capture with device scale factor 2.
+     Uses manifest.js (build_manifest.mjs) for the real camera frame + heatmap of cfg.teaser. -->
+<style>
+  :root {
+    --bg: #f5f5f3; --surface: #fff; --line: #e3e1db; --text: #1a1917; --muted: #6f6b63; --faint: #a8a39a;
+    --accent: #2457d6; --accent-soft: #eaf0fd; --accent-line: #c9d7fa; --deep: #163a96;
+    --warn: #c2410c; --warn-soft: #fdf0e8; --warn-line: #f5cfb6;
+    --font: "Inter", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1600px; height: 1000px; overflow: hidden; background: var(--bg); }
+  body { font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; position: relative; }
+  .abs { position: absolute; }
+  h1 { position: absolute; left: 56px; top: 36px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+  .sub { position: absolute; left: 56px; top: 80px; font-size: 16px; color: var(--muted); }
+
+  .panel { position: absolute; left: 40px; right: 40px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
+  .ptag { position: absolute; left: 24px; top: 18px; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .ptag b { color: var(--text); letter-spacing: 0; text-transform: none; font-size: 17px; margin-left: 8px; }
+
+  .box { position: absolute; border: 1.5px solid var(--line); background: #fbfbfa; border-radius: 12px; padding: 10px 14px; }
+  .box .t { font-size: 16px; font-weight: 700; }
+  .box .d { font-size: 13px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+  .box.key { border-color: var(--accent-line); background: var(--accent-soft); }
+  .box.key .t { color: var(--deep); }
+  .box.bad { border-color: var(--warn-line); background: var(--warn-soft); }
+  .box.bad .t { color: var(--warn); }
+  .box.big { display: flex; flex-direction: column; justify-content: center; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .chip { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 6px; padding: 2px 7px; background: #efeee9; color: var(--muted); }
+  .chip.k { background: #dfe8fc; color: var(--deep); }
+  .chip.w { background: #fbe2d3; color: var(--warn); }
+
+  svg.wires { position: absolute; inset: 0; width: 1600px; height: 1000px; pointer-events: none; }
+  .lbl { position: absolute; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .lbl.k { color: var(--accent); font-weight: 600; }
+  .lbl.w { color: var(--warn); font-weight: 600; }
+
+  .thumb { position: absolute; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: #e9e7e2; }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+  .slots .s { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin-top: 7px; }
+  .slots .s i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: #e7e6e1; color: var(--muted); flex: none; }
+  .slots .s:first-child i { background: var(--accent); color: #fff; }
+  .slots .s b { font-weight: 600; font-family: var(--mono); font-size: 12.5px; }
+  .slots .s span { margin-left: auto; color: var(--muted); font-size: 12px; font-family: var(--mono); white-space: nowrap; }
+
+  .time { position: absolute; left: 190px; height: 30px; display: flex; align-items: center; }
+  .time .seg { height: 22px; border-radius: 5px; }
+  .time .val { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; margin-left: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .time .val small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 6px; letter-spacing: 0; }
+  .tlab { position: absolute; left: 64px; font-size: 13px; font-weight: 700; color: var(--muted); }
+
+  .why { position: absolute; top: 860px; width: 460px; }
+  .why .n { font-size: 13px; font-weight: 800; color: var(--accent); letter-spacing: .06em; }
+  .why .h { font-size: 17px; font-weight: 700; margin-top: 4px; }
+  .why .p { font-size: 13.5px; color: var(--muted); margin-top: 5px; line-height: 1.5; }
+  .foot { position: absolute; left: 56px; bottom: 14px; font-size: 11.5px; color: var(--faint); }
+</style>
+</head>
+<body>
+<h1>Why OnePass-RUA is fast: the 4B model runs once and never writes a token</h1>
+<div class="sub">Same Qwen3.5-4B backbone, same inputs. One policy decision = everything needed to choose the next block of up to 4 robot actions.</div>
+
+<!-- ============ (a) Autoregressive baseline ============ -->
+<div class="panel" style="top:118px; height:226px;"><div class="ptag">(a) Text-action baseline<b>Write the action as JSON, one token at a time</b></div></div>
+
+<div class="box" style="left:72px; top:186px; width:170px;"><div class="t">Images + command</div><div class="d">same prompt as (b)</div></div>
+<div class="box" style="left:300px; top:186px; width:190px;"><div class="t">Qwen3.5-4B</div><div class="d">full forward pass</div></div>
+<div class="box bad" style="left:548px; top:186px; width:200px;"><div class="t">lm_head</div><div class="d">2560 → 248K vocabulary</div></div>
+<div class="box" style="left:806px; top:186px; width:150px;"><div class="t">1 token</div><div class="d">append, go again</div></div>
+<div class="box" style="left:1014px; top:180px; width:330px; padding:10px 12px;"><div class="t" style="font-size:14px">JSON text, ~133 tokens <span style="font-weight:500; color:var(--faint); font-size:12px">(illustrative)</span></div>
+  <div class="mono" style="color:var(--muted); margin-top:4px; line-height:1.45">{"slots":[{"op":"MOVE_TO_ANCHOR",<br/>"cam":"agentview","u":0.62,"v":0.71, …</div></div>
+<div class="box" style="left:1400px; top:186px; width:128px;"><div class="t">parse</div><div class="d">→ action</div></div>
+<div class="lbl w" style="left:458px; top:262px;">↺ repeat ×133 — every token is another full 4B forward + 248K projection</div>
+
+<div class="tlab" style="top:304px;">latency</div>
+<div class="time" style="top:296px;">
+  <div class="seg" style="width:1100px; background: repeating-linear-gradient(90deg, #f0b48f 0 6px, #f7d3bd 6px 8.27px);"></div>
+</div>
+<div class="abs" style="left:1304px; top:296px; font-size:22px; font-weight:800; letter-spacing:-0.02em; color:var(--warn);">609 ms <span style="font-size:13px; font-weight:500; color:var(--muted); letter-spacing:0">prefill + ~133 decode steps</span></div>
+
+<!-- ============ (b) OnePass-RUA ============ -->
+<div class="panel" style="top:362px; height:478px;"><div class="ptag">(b) OnePass-RUA<b>One prefill, read the hidden states, decode actions in a 5M head</b></div></div>
+
+<!-- inputs -->
+<div class="box" style="left:72px; top:420px; width:236px; height:330px; padding:12px 14px;">
+  <div class="t">Inputs</div>
+  <div class="d" style="margin-top:8px; color:var(--text)">“把奶油奶酪放进碗里”</div>
+  <div class="d">spoken command → Whisper text</div>
+  <div class="d" style="margin-top:8px; color:var(--text)">System-0 receipt</div>
+  <div class="d">e.g. “grasp ok, 7.9 cm”</div>
+  <div class="d" style="margin-top:8px; color:var(--text)">History: 3 steps × 2 views</div>
+  <div class="d">224 px · 49 tokens / view</div>
+  <div class="d" style="margin-top:8px; color:var(--text)">Now: agent + wrist view</div>
+  <div class="d">448 px · 196 tokens / view</div>
+</div>
+<div class="thumb" style="left:86px; top:672px; width:100px; height:66px;"><img id="ag0" /></div>
+<div class="thumb" style="left:194px; top:672px; width:100px; height:66px;"><img id="wr0" /></div>
+
+<!-- backbone -->
+<div class="box key big" style="left:356px; top:420px; width:220px; height:262px; text-align:center;">
+  <div class="t" style="font-size:19px">Qwen3.5-4B</div>
+  <div class="d">+ LoRA</div>
+  <div class="d" style="margin-top:14px; color:var(--deep); font-weight:600">one prefill pass</div>
+  <div class="d">no generation loop</div>
+</div>
+<div class="box bad" style="left:356px; top:700px; width:220px; height:50px; padding:7px 12px; text-align:center; opacity:.85">
+  <div class="t" style="font-size:14px; text-decoration: line-through;">lm_head · 248K vocab</div><div class="d" style="margin-top:0">skipped, never computed</div>
+</div>
+
+<!-- head -->
+<div class="box key" style="left:690px; top:420px; width:336px; height:176px; padding:12px 14px;">
+  <div class="t">Causal mini-head <span class="chip k">4.34M</span></div>
+  <div class="d" style="color:var(--text); margin-top:6px">LenHead → L ∈ {1, 2, 3, 4} slots</div>
+  <div class="d">2-layer causal Transformer, d = 384</div>
+  <div class="d">each slot: 13 small classifiers</div>
+  <div class="d mono" style="margin-top:6px; font-size:11.5px">op(8) · Δx Δy Δz · gripper · orient · …</div>
+</div>
+<div class="box key" style="left:690px; top:620px; width:208px; height:130px; padding:12px 14px;">
+  <div class="t">2D heatmap pointer <span class="chip k">0.91M</span></div>
+  <div class="d" style="margin-top:6px">slot query × image tokens</div>
+  <div class="d">→ 2 × 112 × 112 map</div>
+  <div class="d">pick a pixel, no text coords</div>
+</div>
+<div class="thumb" style="left:912px; top:620px; width:114px; height:114px;"><img id="ag1" /><img id="hm" /></div>
+<div class="lbl" style="left:912px; top:737px;">real heatmap, slot 1</div>
+
+<!-- outputs -->
+<div class="box" style="left:1110px; top:420px; width:420px; height:200px; padding:12px 16px;">
+  <div class="t" style="display:flex; justify-content:space-between;">Action block <span class="chip">≤ 4 slots, one decision</span></div>
+  <div class="slots" id="slots" style="margin-top:4px"></div>
+</div>
+<div class="box" style="left:1110px; top:644px; width:200px; height:106px;"><div class="t">RGB-D unproject</div><div class="d">pixel + depth → 3D target</div></div>
+<div class="box" style="left:1330px; top:644px; width:200px; height:106px;"><div class="t">System-0 + IK</div><div class="d">guard checks, executes, writes a text receipt</div></div>
+
+<!-- latency b -->
+<div class="tlab" style="top:790px;">latency</div>
+<div class="abs" style="left:190px; top:786px; height:22px; display:flex; align-items:center;">
+  <div style="width:122px; height:22px; background:#8fa9ea; border-radius:5px 0 0 5px;"></div>
+  <div style="width:14px; height:22px; background:var(--deep); border-radius:0 5px 5px 0;"></div>
+  <div style="margin-left:14px; font-size:22px; font-weight:800; letter-spacing:-0.02em; color:var(--accent); white-space:nowrap;">75.5 ms</div>
+  <div style="margin-left:14px; font-size:13px; color:var(--muted); white-space:nowrap;">≈ 67 ms prefill + 8.7 ms head &nbsp;·&nbsp; <b style="color:var(--text)">8.1× faster</b> than (a)</div>
+</div>
+
+<svg class="wires" viewBox="0 0 1600 1000">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a8a39a"/></marker>
+    <marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2457d6"/></marker>
+    <marker id="aw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c2410c"/></marker>
+  </defs>
+  <g fill="none" stroke-width="1.8">
+    <!-- (a) -->
+    <path d="M242 214 H298" stroke="#a8a39a" marker-end="url(#ar)"/>
+    <path d="M490 214 H546" stroke="#a8a39a" marker-end="url(#ar)"/>
+    <path d="M748 214 H804" stroke="#a8a39a" marker-end="url(#ar)"/>
+    <path d="M956 214 H1012" stroke="#a8a39a" marker-end="url(#ar)"/>
+    <path d="M1344 214 H1398" stroke="#a8a39a" marker-end="url(#ar)"/>
+    <path d="M880 244 V270 Q880 280 870 280 H405 Q395 280 395 270 V246" stroke="#c2410c" stroke-dasharray="5 4" marker-end="url(#aw)"/>
+    <!-- (b) -->
+    <path d="M308 551 H354" stroke="#a8a39a" marker-end="url(#ar)"/>
+    <path d="M576 480 H688" stroke="#2457d6" marker-end="url(#ak)"/>
+    <path d="M576 640 Q632 640 632 660 V685 H688" stroke="#2457d6" marker-end="url(#ak)"/>
+    <path d="M466 682 V698" stroke="#c2410c" stroke-dasharray="3 3"/>
+    <path d="M794 596 V618" stroke="#2457d6" marker-start="url(#ak)" marker-end="url(#ak)"/>
+    <path d="M898 677 H910" stroke="#2457d6"/>
+    <path d="M1026 508 H1108" stroke="#2457d6" marker-end="url(#ak)"/>
+    <path d="M1210 620 V642" stroke="#a8a39a" marker-end="url(#ar)"/>
+    <path d="M1310 697 H1328" stroke="#a8a39a" marker-end="url(#ar)"/>
+    <path d="M1430 750 V770 Q1430 778 1422 778 H300 Q190 778 190 770 V752" stroke="#a8a39a" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+  </g>
+</svg>
+<div class="lbl k" style="left:590px; top:458px;">h_ctx · last token</div>
+<div class="lbl k" style="left:586px; top:598px; line-height:1.2">image tokens<br/>2 × 196</div>
+<div class="lbl k" style="left:802px; top:598px;">query ⇄ picked pixel</div>
+<div class="lbl" style="left:1036px; top:486px;">fields</div>
+<div class="lbl" style="left:1034px; top:758px; background:var(--surface); padding:0 6px;">receipt + new frames feed the next decision</div>
+
+<!-- ============ why ============ -->
+<div class="why" style="left:56px;"><div class="n">01</div><div class="h">No token loop</div>
+  <div class="p">The 4B backbone runs once per decision. The baseline runs it ~133 more times, one token after another, and each step waits for the previous one.</div></div>
+<div class="why" style="left:574px;"><div class="n">02</div><div class="h">No 248K-vocabulary projection</div>
+  <div class="p">Actions are read from hidden states, so the lm_head (2560 × 248K) is never computed. Coordinates come from a heatmap instead of digits spelled out as text.</div></div>
+<div class="why" style="left:1092px;"><div class="n">03</div><div class="h">The sequential part is tiny</div>
+  <div class="p">Up to 4 action slots are still decoded in order, but by a 5.25M head (0.12% of the backbone) that takes 8.7 ms in total.</div></div>
+
+<div class="foot">Latency: median of one decision on a single NVIDIA H20, batch 1, merged LoRA, idle GPU. (a) uses vLLM with CUDA graphs; (b) uses plain HF eager, so the gap is not from a faster serving stack. Prefill share is derived as 75.5 − 8.7 ms.</div>
+
+<script src="manifest.js"></script>
+<script>
+const M = window.FOOTAGE, task = M.tasks[M.cfg.teaser || M.cfg.hero];
+const plan = task.events.find(e => e.type === "plan" && e.slots.some(x => x.u_norm != null)) || task.events.find(e => e.type === "plan");
+const pad = (i) => String(i).padStart(6, "0");
+const f = Math.max(0, plan.frame - 1);
+for (const id of ["ag0", "ag1"]) document.getElementById(id).src = `${task.dir}/agent/${pad(f)}.jpg`;
+document.getElementById("wr0").src = `${task.dir}/wrist/${pad(f)}.jpg`;
+const hk = Object.keys(plan.heat || {})[0];
+if (hk !== undefined) document.getElementById("hm").src = `${task.dir}/${plan.heat[hk]}_agent.png`;
+document.getElementById("slots").innerHTML = plan.slots.map(s => {
+  const d = (s.detail || "").replace(/^(全局|腕部)相机 · /, "");
+  const off = (d.match(/\(([^)]*)\)/) || [, ""])[1].replace(/\s+/g, "").replace(/cm$/, "");
+  const en = s.op === "GRIPPER" ? (d === "闭合" ? "close" : "open")
+    : s.u_norm != null ? `(${s.u_norm.toFixed(2)}, ${s.v_norm.toFixed(2)})` + (off ? ` Δ(${off}) cm` : "") : d;
+  return `<div class="s"><i>${s.idx + 1}</i><b>${s.op}</b><span>${en}</span></div>`;
+}).join("");
+Promise.all([...document.images].filter(i => i.src).map(i => i.decode().catch(() => {}))).then(() => { window.READY = true; });
+</script>
+</body>
+</html>

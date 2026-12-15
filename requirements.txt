@@ -1,0 +1,13 @@
+# GPU / VLM / Demo Server Environment (Python 3.11 / 3.12)
+torch>=2.5.0
+transformers>=4.51.0
+peft>=0.13.0
+accelerate>=1.0.0
+safetensors>=0.4.5
+numpy>=1.26.0
+pillow>=10.0.0
+scipy>=1.11.0
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+websockets>=13.0
+huggingface-hub>=0.26.0

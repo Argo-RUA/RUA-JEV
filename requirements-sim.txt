@@ -1,0 +1,12 @@
+# Simulator Worker Environment (Python 3.10 recommended for LIBERO / robosuite 1.4)
+# torch is required: LIBERO loads benchmark init states with torch.load (see system0_executor.py).
+torch>=2.0
+mujoco==2.3.7
+robosuite==1.4.0
+bddl>=1.0.1
+easydict>=1.10
+h5py>=3.10.0
+numpy<2.0
+pillow>=10.0.0
+# Plus LIBERO installed from https://github.com/Lifelong-Robot-Learning/LIBERO:
+#   git clone https://github.com/Lifelong-Robot-Learning/LIBERO && pip install -e LIBERO

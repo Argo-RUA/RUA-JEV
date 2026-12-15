@@ -1,0 +1,4 @@
+Files in this directory are copied from PEAR (https://github.com/mit-han-lab/pear), Apache License 2.0,
+Copyright contributors to the PEAR project: motion_controller.py (pear/envs/libero/controller.py),
+system_prompt.md (pear/envs/system_prompt.md), libero_environment_prompt.md (pear/envs/libero/environment_prompt.md).
+libero_plus_noise.py (pear/envs/libero_plus/noise.py), libero_plus_environment_prompt.md (pear/envs/libero_plus/environment_prompt.md)
