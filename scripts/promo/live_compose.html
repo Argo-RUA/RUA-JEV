@@ -128,7 +128,7 @@ for (let k = 0; k < cmds.length; k++) {
   push(prevEnd, c.said - 0.3, 4, k ? "wait" : "lead");
   push(c.said - 0.3, rtA, 2, "speak");
   push(rtA, rtB, 1, "rt");
-  push(rtB, c.end + 1.0, 2, "exec");
+  push(rtB, c.end + 1.0, 3, "exec");
 }
 let acc = TITLE;
 for (const s of segs) { s.o = acc; acc += (s.b - s.a) / s.speed; s.oe = acc; }

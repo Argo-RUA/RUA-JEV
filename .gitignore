@@ -30,3 +30,4 @@ scripts/promo/live_manifest.js
 # Local-only renders (not part of the release)
 assets/onepass_rua_12task_v3_showcase.mp4
 assets/preview_v3*.png
+scripts/promo/ws_manifest.js

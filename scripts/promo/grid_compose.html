@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>RUA-JEV multi-task grid composer</title>
+<!-- 3×2 grid of independently recorded closed-loop runs (record_ws.py + build_ws_manifest.mjs), started together
+     and played at real speed. Exposes window.seek(t) / TOTAL / READY for capture.mjs --html grid_compose.html. -->
+<style>
+  :root {
+    --bg: #f5f5f3; --surface: #fff; --line: #e6e4df; --text: #1a1917; --muted: #77736b; --faint: #a8a39a;
+    --accent: #2457d6; --accent-soft: #eaf0fd; --ok: #1f8a4c; --ok-soft: #e7f5ec; --gray-soft: #efeee9;
+    --font: "Inter", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+  body { font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; position: relative; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .eyebrow { font-size: 13px; letter-spacing: .28em; color: var(--muted); font-weight: 600; }
+
+  .top { position: absolute; left: 48px; right: 48px; top: 30px; height: 64px; display: flex; align-items: center; gap: 24px; }
+  .top .h { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; margin-top: 4px; }
+  .top .r { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+  .kv { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 8px 16px; min-width: 150px; }
+  .kv .k { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .kv .v { font-family: var(--mono); font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .badge { font-size: 15px; font-weight: 700; border-radius: 999px; padding: 9px 16px; background: var(--ok-soft); color: var(--ok); }
+
+  .grid { position: absolute; left: 48px; top: 118px; width: 1824px; height: 922px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 22px 24px; }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; box-shadow: 0 1px 2px rgba(0,0,0,.03), 0 14px 34px rgba(0,0,0,.06); }
+  .view { position: relative; width: 436px; height: 436px; margin: 7px 0 7px 7px; border-radius: 10px; flex: none; background: #ddd; overflow: hidden; }
+  .view img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .mk { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid #fff; background: rgba(36,87,214,.35); box-shadow: 0 0 0 2px var(--accent), 0 2px 8px rgba(0,0,0,.3); opacity: 0; }
+  .mk::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); }
+  .view .ring { position: absolute; inset: 0; border: 4px solid var(--accent); opacity: 0; }
+  .view .pop { position: absolute; left: 14px; top: 14px; background: var(--accent); color: #fff; font-weight: 800; font-size: 19px; padding: 6px 12px; border-radius: 10px; opacity: 0; font-variant-numeric: tabular-nums; }
+  .view .pop small { font-size: 12px; font-weight: 600; opacity: .85; margin-left: 4px; }
+  .view .done { position: absolute; right: 14px; top: 14px; background: var(--ok); color: #fff; font-weight: 700; font-size: 15px; padding: 6px 12px; border-radius: 999px; opacity: 0; }
+  .side { flex: 1; padding: 16px 10px 14px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .side .n { font-size: 12px; color: var(--faint); font-weight: 700; letter-spacing: .08em; }
+  .side .ins { font-size: 17px; font-weight: 800; line-height: 1.35; }
+  .side .lab { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-top: 6px; }
+  .dec { display: flex; align-items: center; gap: 7px; font-size: 14px; opacity: .18; white-space: nowrap; }
+  .dec.on { opacity: 1; }
+  .dec .i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 800; background: var(--gray-soft); color: var(--muted); flex: none; }
+  .dec.hl .i { background: var(--accent); color: #fff; }
+  .dec b { font-variant-numeric: tabular-nums; }
+  .dec .s { color: var(--muted); font-size: 12.5px; }
+  .fin { margin-top: auto; font-size: 13.5px; color: var(--faint); font-weight: 600; }
+  .fin.ok { color: var(--ok); }
+  .foot { position: absolute; left: 48px; right: 48px; bottom: 12px; font-size: 12.5px; color: var(--faint); }
+
+  .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .big { font-size: 68px; font-weight: 800; letter-spacing: -0.03em; }
+  .lede { font-size: 23px; color: var(--muted); margin-top: 18px; }
+  .note { font-size: 14px; color: var(--faint); margin-top: 40px; max-width: 1100px; line-height: 1.6; }
+  .stats { display: grid; grid-template-columns: repeat(4, 270px); margin-top: 40px; border-top: 1px solid var(--line); }
+  .stat { padding-top: 22px; }
+  .stat .n { font-size: 52px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .stat .n small { font-size: 22px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+  .stat .k { font-size: 16px; color: var(--muted); margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="scene" id="sTitle"><div class="center">
+  <div class="eyebrow">RUA-JEV · OnePass-RUA-4B-Preview</div>
+  <div class="big" style="margin-top:16px">六个任务，每一步都是一次前向</div>
+  <div class="lede">真实闭环仿真 · 实时 1× 播放 · 每个数字都是那一次决策的实测耗时</div>
+  <div class="note">六段分别录制，同时开始播放。指令以文本直接发给模型；决策耗时为模型前向 + 动作头（H20 单卡，batch 1）。</div>
+</div></div>
+
+<div class="scene" id="sMain">
+  <div class="top">
+    <div><div class="eyebrow">RUA-JEV · MULTI-TASK</div><div class="h">一句指令，几次前向，任务完成</div></div>
+    <div class="r">
+      <div class="kv"><div class="k">计时（真实时间）</div><div class="v" id="clock">00:00.0</div></div>
+      <div class="kv"><div class="k">已决策</div><div class="v" id="ndec">0 次</div></div>
+      <div class="kv"><div class="k">单次决策中位数</div><div class="v" id="med">—</div></div>
+      <div class="badge">实时 1×</div>
+    </div>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="foot">六段真实闭环仿真分别录制、同步开始播放。蓝框 = 模型在这一刻完成一次前向；蓝色圆点 = 这次前向在画面上指出的目标点。</div>
+</div>
+
+<div class="scene" id="sEnd"><div class="center">
+  <div class="eyebrow">RUA-JEV · MULTI-TASK</div>
+  <div class="big" style="font-size:60px; margin-top:14px">每次决策只要一次前向</div>
+  <div class="stats" id="stats"></div>
+</div></div>
+
+<script src="ws_manifest.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const IDS = (params.get("ids") || "cheese_bowl,stove_on,wine_cab,bowl_stove,bowl_plate,mid_drawer").split(",");
+const T = IDS.map((id) => ({ id, ...window.WS.tasks[id] }));
+const TITLE = 3.0, HOLD = 2.0, END = 4.0;
+const GRID = Math.max(...T.map((t) => t.end)) / 1000 + HOLD;
+const MAIN_END = TITLE + GRID, TOTAL = MAIN_END + END;
+window.TOTAL = TOTAL;
+
+$("grid").innerHTML = T.map((t, i) => `
+  <div class="tile">
+    <div class="view" id="v${i}"><img id="a${i}" /><img id="b${i}" /><div class="mk" id="m${i}_0"></div><div class="mk" id="m${i}_1"></div>
+      <div class="ring" id="r${i}"></div><div class="pop" id="p${i}"></div><div class="done" id="d${i}">✓ 完成</div></div>
+    <div class="side"><div class="n">TASK ${i + 1}</div><div class="ins">「${t.instr}」</div><div class="lab">每次决策 · 一次前向</div>
+      ${t.plans.map((p, j) => `<div class="dec" id="q${i}_${j}"><span class="i">${j + 1}</span><b>${Math.round(p.ms)} ms</b><span class="s">${p.ops[0] === "完成" && p.n === 1 ? "完成" : p.n + " 步"}</span></div>`).join("")}
+      <div class="fin" id="f${i}">执行中…</div></div>
+  </div>`).join("");
+
+const all = T.flatMap((t) => t.plans.map((p) => p.ms)).sort((a, b) => a - b);
+const median = (a) => a[Math.floor((a.length - 1) / 2)];
+$("stats").innerHTML = [
+  [T.length, "个", "任务，全部完成"], [all.length, "次", "模型决策"],
+  [Math.round(median(all)), "ms", "单次决策中位数"], [Math.round(all[0]) + "–" + Math.round(all.at(-1)), "ms", "单次决策范围"],
+].map(([n, u, k]) => `<div class="stat"><div class="n">${n}<small>${u}</small></div><div class="k">${k}</div></div>`).join("");
+
+const url = (t, f) => `${t.dir}/frames/${Math.round(f + t.t0)}.jpg`;
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const last = {};
+async function setImg(el, src) { if (last[el.id] !== src) { last[el.id] = src; el.src = src; await el.decode().catch(() => {}); } }
+
+async function seek(t) {
+  $("sTitle").style.opacity = t < TITLE ? clamp01((TITLE - t) / 0.4) : 0;
+  $("sEnd").style.opacity = t > MAIN_END ? clamp01((t - MAIN_END) / 0.5) : 0;
+  $("sMain").style.opacity = t < TITLE ? clamp01((t - (TITLE - 0.4)) / 0.4) : (t > MAIN_END ? clamp01(1 - (t - MAIN_END) / 0.5) : 1);
+  const ms = Math.max(0, (t - TITLE) * 1000);
+  $("clock").textContent = `00:${(ms / 1000).toFixed(1).padStart(4, "0")}`;
+  let nd = 0; const seen = [];
+  const jobs = [];
+  T.forEach((tk, i) => {
+    // frame blend between the two neighbouring captured frames (~6 fps) for smooth motion
+    const F = tk.frames; let k = 0;
+    while (k + 1 < F.length && F[k + 1] <= ms) k++;
+    const k2 = Math.min(k + 1, F.length - 1);
+    const a = clamp01(F[k2] > F[k] ? (ms - F[k]) / (F[k2] - F[k]) : 0);
+    jobs.push(setImg($("a" + i), url(tk, F[k])), setImg($("b" + i), url(tk, F[k2])));
+    $("b" + i).style.opacity = ms >= F[k] ? a : 0;
+    // decisions
+    let cur = -1;
+    tk.plans.forEach((p, j) => {
+      const on = ms >= p.t;
+      if (on) { cur = j; nd++; seen.push(p.ms); }
+      $(`q${i}_${j}`).className = "dec" + (on ? " on" : "");
+    });
+    if (cur >= 0) $(`q${i}_${cur}`).className += " hl";
+    const p = cur >= 0 ? tk.plans[cur] : null, dt = p ? ms - p.t : 1e9;
+    const flash = clamp01(1 - dt / 900);
+    $("r" + i).style.opacity = flash;
+    $("p" + i).style.opacity = p && !(p.n === 1 && p.ops[0] === "完成") ? clamp01(1 - (dt - 1400) / 400) : 0;
+    if (p) $("p" + i).innerHTML = `${Math.round(p.ms)} ms<small>一次前向 · ${p.n} 步</small>`;
+    for (let m = 0; m < 2; m++) {
+      const el = $(`m${i}_${m}`), pt = p && p.pts && p.pts[m];
+      if (pt) { el.style.left = pt[0] * 100 + "%"; el.style.top = pt[1] * 100 + "%"; el.style.opacity = clamp01(dt / 150); el.style.transform = `scale(${1 + 0.6 * clamp01(1 - dt / 400)})`; }
+      else el.style.opacity = 0;
+    }
+    const done = ms >= tk.end;
+    $("d" + i).style.opacity = done ? 1 : 0;
+    $("f" + i).className = "fin" + (done ? " ok" : "");
+    $("f" + i).textContent = done ? `✓ 完成 · ${(tk.end / 1000).toFixed(1)} s` : "执行中…";
+  });
+  $("ndec").textContent = `${nd} 次`;
+  seen.sort((a, b) => a - b);
+  $("med").textContent = seen.length ? `${Math.round(median(seen))} ms` : "—";
+  await Promise.all(jobs);
+}
+window.seek = seek;
+Promise.resolve(seek(0)).then(() => { window.READY = true; });
+</script>
+</body>
+</html>

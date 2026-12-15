@@ -10,7 +10,7 @@
 [![Model](https://img.shields.io/badge/Model-OnePass--RUA--4B--Preview-1a1917.svg)](#quick-start)
 [![Decision](https://img.shields.io/badge/One_decision-75_ms_·_0_tokens-1f8a4c.svg)](#speed)
 
-[**Project page**](docs/index.html) · [**Live demo video**](assets/rua_jev_live.mp4) · [**Promo video**](assets/rua_jev_promo.mp4)
+[**Project page**](docs/index.html) · [**Live demo**](assets/rua_jev_live.mp4) · [**Six tasks**](assets/rua_jev_grid.mp4) · [**Side by side**](assets/rua_jev_race.mp4) · [**Promo**](assets/rua_jev_promo.mp4)
 
 </div>
 
@@ -33,9 +33,9 @@ Qwen3.5-4B, one NVIDIA H20, batch 1, time per decision:
 | **OnePass-RUA (ours, HF eager)** | **≤ 4 actions, 0 tokens** | **75.5 ms** |
 | Fine-tuned, writes the action as JSON (vLLM) | ~133 tokens | 609 ms |
 | Untuned zero-shot agent, thinking off (vLLM) | ~268 tokens | 1.12 s |
-| Untuned zero-shot agent, thinking on (vLLM) | > 4,096 tokens | > 16.7 s |
+| Untuned zero-shot agent, thinking on (vLLM) | 6k to over 32k tokens | > 140 s (median) |
 
-A comparison with VLAs, world-action models and LLM agents is on the [project page](docs/index.html#speed).
+With thinking on, 4 of 10 scenes finished (24–45 s) and 6 hit the 32,768-token cap after about 142 s. A comparison with VLAs, world-action models and LLM agents is on the [project page](docs/index.html#speed).
 
 ## Quick start
 
@@ -56,7 +56,7 @@ python -m onepass_demo.server --port 8765 \
 
 Open http://127.0.0.1:8765 in Chrome or Edge, click **开启实时语音**, and try:
 
-`向左移一点` → `向上抬高` → `把奶油奶酪放进碗里` · `打开灶台开关` · `把柜子门拉开`
+`把奶油奶酪放进碗里` · `把酒瓶放到柜子上面` · `把黑碗放到盘子上` · `打开灶台开关` (press 重置场景 before each)
 
 <details>
 <summary>More setup details</summary>

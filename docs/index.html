@@ -184,7 +184,7 @@
   <div class="stage">
     <video src="static/rua_jev_live.mp4" poster="static/poster_live.jpg" autoplay muted loop playsinline controls preload="metadata"></video>
   </div>
-  <div class="caption">Real-time browser recording of the released web demo (no audio). Speech → Whisper → OnePass → System-0 → LIBERO simulation, all running live. Each segment is labeled with its true playback speed.</div>
+  <div class="caption">Real-time browser recording of the released web demo (no audio): four spoken tasks, each from a fresh scene. Speech → Whisper → OnePass → System-0 → LIBERO simulation, all running live; every segment is labeled with its true playback speed.</div>
 
   <div class="stats">
     <div class="stat"><div class="n">75.5<small>ms</small></div><div class="k">per decision (H20, batch 1)</div></div>
@@ -195,23 +195,23 @@
 </div></header>
 
 <section><div class="wrap">
-  <div class="tldr"><b>TL;DR.</b> Language-model robot agents usually <i>write</i> each action as text, token by token, and the arm waits. OnePass-RUA runs a single Qwen3.5-4B prefill over speech, receipts and two camera views, skips the 248K-word output layer, and decodes a whole action block, including a pixel-accurate pointer, with a 5.25M-parameter head. In the live recording, each decision took 73–119 ms after the sentence was recognized.</div>
+  <div class="tldr"><b>TL;DR.</b> Language-model robot agents usually <i>write</i> each action as text, token by token, and the arm waits. OnePass-RUA runs a single Qwen3.5-4B prefill over speech, receipts and two camera views, skips the 248K-word output layer, and decodes a whole action block, including a pixel-accurate pointer, with a 5.25M-parameter head. In the live recording, four spoken tasks were completed with 11 decisions of 79–117 ms each.</div>
 </div></section>
 
 <section id="videos"><div class="wrap">
   <div class="kicker">Videos</div>
   <h2>Watch it run</h2>
-  <p class="lede">Two cuts. The live recording is the actual web UI in this repository; the promo puts OnePass next to the same model decoding its action as JSON.</p>
+  <p class="lede">Left: six tasks running side by side, with the measured time of every decision. Right: the same recorded run next to the same model writing each action as JSON.</p>
   <div class="vgrid">
     <div class="vcard">
-      <video src="static/rua_jev_live.mp4" poster="static/poster_live.jpg" controls muted playsinline preload="none"></video>
-      <div class="b"><h3><span class="tag g">LIVE</span>Real-time screen recording · 0:44</h3>
-        <p>Five spoken commands, all completed: three in a row on one table, then the stove and the cabinet door. 10 decisions, 73–119 ms each; Whisper 69–123 ms per sentence.</p></div>
+      <video src="static/rua_jev_grid.mp4" poster="static/poster_grid.jpg" controls muted playsinline preload="none"></video>
+      <div class="b"><h3><span class="tag g">MULTI-TASK</span>Six tasks, real time · 0:34</h3>
+        <p>Six closed-loop runs, recorded separately and played together at 1×. Each decision pops up with its measured latency and the target the model pointed at. 16 decisions, 77–150 ms, all six tasks completed.</p></div>
     </div>
     <div class="vcard">
-      <video src="static/rua_jev_promo.mp4" poster="static/poster_promo.jpg" controls muted playsinline preload="none"></video>
-      <div class="b"><h3><span class="tag b">PROMO</span>OnePass vs. token-by-token · 0:33</h3>
-        <p>Multi-turn voice control, a 5× slow-motion race against the JSON-writing baseline, and eight tasks. Footage is real closed-loop simulation; the token stream is paced at the measured vLLM median.</p></div>
+      <video src="static/rua_jev_race.mp4" poster="static/poster_race.jpg" controls muted playsinline preload="none"></video>
+      <div class="b"><h3><span class="tag b">SIDE BY SIDE</span>OnePass vs. token-by-token · 0:51</h3>
+        <p>Same recorded trajectory on both sides. On the right, each decision waits the measured 609 ms of the same Qwen3.5-4B writing its action block as JSON (vLLM), and the arm stands still meanwhile. The JSON text is illustrative.</p></div>
     </div>
   </div>
 </div></section>
@@ -241,7 +241,7 @@
   <p class="lede">Qwen3.5-4B on one NVIDIA H20, batch 1, held-out LIBERO observations. Time for one policy decision with CUDA synchronization; speech recognition and simulation excluded.</p>
   <div class="chart" id="chart">
     <div class="title">Median latency per decision, Qwen3.5-4B on H20 (log scale)</div>
-    <div class="sub">Hatched bar: did not finish within 4,096 tokens; the true value is higher.</div>
+    <div class="sub">Hatched bar: a lower bound. With thinking on, 4 of 10 scenes finished (24–45 s) and 6 were cut off at 32,768 tokens after about 142 s.</div>
     <div class="rows" id="rows"></div>
     <div class="axis"><div></div><div class="ticks" id="ticks"></div></div>
   </div>
@@ -264,12 +264,12 @@
 <section id="try"><div class="wrap">
   <div class="kicker">Try it</div>
   <h2>Say these to the demo</h2>
-  <p class="lede">These are the sentences in the live recording. The first three can be said back to back on one table; press 重置场景 (reset) before the other two.</p>
+  <p class="lede">These are the sentences in the live recording. Press 重置场景 (reset) before each one. Small moves such as 向左移一点 (move left a bit) or 向上抬高 (raise it) also work.</p>
   <div class="cmds">
-    <div class="cmd"><span class="i">1</span><div><div class="s">向左移一点 → 向上抬高</div><div class="d">"Move left a bit → raise it." Small relative moves, one decision each.</div></div></div>
-    <div class="cmd"><span class="i">2</span><div><div class="s">把奶油奶酪放进碗里</div><div class="d">"Put the cream cheese in the bowl." Two 4-step blocks, then the model stops itself.</div></div></div>
-    <div class="cmd"><span class="i">3</span><div><div class="s">打开灶台开关</div><div class="d">"Turn on the stove." Grasp the knob, rotate the wrist, release.</div></div></div>
-    <div class="cmd"><span class="i">4</span><div><div class="s">把柜子门拉开</div><div class="d">"Pull the cabinet door open." Grasp the handle and pull.</div></div></div>
+    <div class="cmd"><span class="i">1</span><div><div class="s">把奶油奶酪放进碗里</div><div class="d">"Put the cream cheese in the bowl." Two 4-step blocks, then the model stops itself.</div></div></div>
+    <div class="cmd"><span class="i">2</span><div><div class="s">把酒瓶放到柜子上面</div><div class="d">"Put the wine bottle on top of the cabinet." Grasp, lift, place upright.</div></div></div>
+    <div class="cmd"><span class="i">3</span><div><div class="s">把黑碗放到盘子上</div><div class="d">"Put the black bowl on the plate." Two decisions.</div></div></div>
+    <div class="cmd"><span class="i">4</span><div><div class="s">打开灶台开关</div><div class="d">"Turn on the stove." Grasp the knob, rotate the wrist, release.</div></div></div>
   </div>
 
   <h2 style="margin-top:56px">Run it yourself</h2>
@@ -307,12 +307,12 @@ const SAME = [
   { k: "Fine-tuned, JSON", s: "vLLM · ~133 tokens", ms: 609 },
   { k: "Untuned, zero-shot agent", s: "vLLM · thinking off · median 268 tokens", ms: 1117 },
   { k: "Fine-tuned, JSON", s: "HF eager · ~130 tokens", ms: 3713 },
-  { k: "Untuned, zero-shot agent", s: "vLLM · thinking on · > 4,096 tokens", ms: 16680, open: true },
+  { k: "Untuned, zero-shot agent", s: "vLLM · thinking on · 6 of 10 hit the 32,768-token cap", ms: 141619, open: true },
 ];
-const LO = Math.log10(30), HI = Math.log10(90000);
+const LO = Math.log10(30), HI = Math.log10(700000);
 const pos = (ms) => ((Math.log10(ms) - LO) / (HI - LO)) * 100;
 const fmt = (ms) => ms >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 1 : 2).replace(/\.?0+$/, "") + " s" : Math.round(ms * 10) / 10 + " ms";
-const TICKS = [100, 1000, 10000];
+const TICKS = [100, 1000, 10000, 100000];
 const rows = document.getElementById("rows"), tip = document.getElementById("tip");
 rows.innerHTML = SAME.map((r) => {
   const w = pos(r.ms), x = r.ours ? "" : `<span class="x">${r.open ? "> " : ""}${(r.ms / 75.5 < 10 ? (r.ms / 75.5).toFixed(1) : Math.round(r.ms / 75.5))}× slower</span>`;
@@ -321,7 +321,7 @@ rows.innerHTML = SAME.map((r) => {
     <div class="track">${TICKS.map((t) => `<span class="grid" style="left:${pos(t)}%"></span>`).join("")}
       <div class="bar" style="width:${w}%"></div><span class="val" style="left:${w}%">${r.open ? "> " : ""}${fmt(r.ms)}${x}</span></div></div>`;
 }).join("");
-document.getElementById("ticks").innerHTML = [30, 100, 300, 1000, 3000, 10000, 30000].map((t) => `<span class="t" style="left:${pos(t)}%">${fmt(t)}</span>`).join("");
+document.getElementById("ticks").innerHTML = [30, 100, 1000, 10000, 100000].map((t) => `<span class="t" style="left:${pos(t)}%">${fmt(t)}</span>`).join("");
 rows.querySelectorAll(".row").forEach((el) => {
   el.addEventListener("mousemove", (e) => { tip.textContent = el.dataset.t; tip.style.opacity = 1; tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY + 14 + "px"; });
   el.addEventListener("mouseleave", () => (tip.style.opacity = 0));

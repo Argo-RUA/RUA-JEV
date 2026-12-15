@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>RUA-JEV side-by-side: OnePass vs token-by-token</title>
+<!-- Left: a real recorded OnePass run (record_ws.py). Right: the same trajectory, but every decision takes the
+     measured median of the same backbone writing its action block as JSON with vLLM (BASE ms), so the arm waits
+     that long instead. Playback is real time around decisions and sped up during long executions (labelled). -->
+<style>
+  :root {
+    --bg: #f5f5f3; --surface: #fff; --line: #e6e4df; --text: #1a1917; --muted: #77736b; --faint: #a8a39a;
+    --accent: #2457d6; --accent-soft: #eaf0fd; --ok: #1f8a4c; --ok-soft: #e7f5ec; --gray-soft: #efeee9; --warn: #b4531a; --warn-soft: #fbeee4;
+    --font: "Inter", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+  body { font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; position: relative; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .eyebrow { font-size: 13px; letter-spacing: .28em; color: var(--muted); font-weight: 600; }
+  .top { position: absolute; left: 60px; right: 60px; top: 28px; display: flex; align-items: flex-end; }
+  .top .ins { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; margin-top: 6px; }
+  .top .r { margin-left: auto; display: flex; gap: 12px; align-items: center; }
+  .badge { font-size: 15px; font-weight: 700; border-radius: 999px; padding: 9px 16px; white-space: nowrap; }
+  .badge.rt { background: var(--ok-soft); color: var(--ok); }
+  .badge.fast { background: var(--gray-soft); color: var(--muted); }
+  .clock { font-family: var(--mono); font-size: 26px; font-weight: 700; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px; font-variant-numeric: tabular-nums; }
+
+  .lane { position: absolute; top: 112px; width: 880px; }
+  .lane.l { left: 60px; } .lane.r { left: 980px; }
+  .lane .hd { display: flex; align-items: center; gap: 10px; height: 44px; }
+  .lane .nm { font-size: 21px; font-weight: 800; }
+  .lane .tg { font-size: 13px; font-weight: 700; border-radius: 999px; padding: 4px 11px; }
+  .l .tg { background: var(--accent-soft); color: var(--accent); }
+  .r .tg { background: var(--gray-soft); color: var(--muted); }
+  .view { position: relative; width: 880px; height: 760px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: #ddd; margin-top: 8px; }
+  .view img.f { position: absolute; left: 0; top: -60px; width: 880px; height: 880px; }
+  .view .wait { position: absolute; inset: 0; background: rgba(250,248,245,.0); }
+  .view .ring { position: absolute; inset: 0; border: 5px solid var(--accent); border-radius: 16px; opacity: 0; }
+  .view .pop { position: absolute; left: 18px; top: 18px; background: var(--accent); color: #fff; font-weight: 800; font-size: 24px; padding: 8px 14px; border-radius: 12px; opacity: 0; font-variant-numeric: tabular-nums; }
+  .view .pop small { font-size: 13px; font-weight: 600; opacity: .85; margin-left: 6px; }
+  .view .tok { position: absolute; left: 18px; right: 18px; bottom: 18px; background: rgba(26,25,23,.88); color: #ecebe6; border-radius: 12px; padding: 12px 16px; font: 15px/1.5 var(--mono); opacity: 0; height: 132px; overflow: hidden; }
+  .view .tok .h { font: 700 13px var(--font); color: #f2b48a; margin-bottom: 4px; display: flex; }
+  .view .tok .h span { margin-left: auto; color: #cfccc4; font-variant-numeric: tabular-nums; }
+  .view .tok .c { word-break: break-all; }
+  .view .stop { position: absolute; right: 18px; top: 18px; background: var(--warn); color: #fff; font-weight: 700; font-size: 16px; padding: 7px 13px; border-radius: 999px; opacity: 0; }
+  .view .done { position: absolute; right: 18px; top: 18px; background: var(--ok); color: #fff; font-weight: 800; font-size: 20px; padding: 8px 16px; border-radius: 999px; opacity: 0; }
+  .view .mk { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; border: 3px solid #fff; background: rgba(36,87,214,.35); box-shadow: 0 0 0 2px var(--accent), 0 2px 8px rgba(0,0,0,.3); opacity: 0; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 14px; }
+  .st { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 9px 14px; }
+  .st .k { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .st .v { font-family: var(--mono); font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .l .st.hl .v { color: var(--accent); }
+  .r .st.hl .v { color: var(--warn); }
+  .foot { position: absolute; left: 60px; right: 60px; bottom: 14px; font-size: 12.5px; color: var(--faint); }
+
+  .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .big { font-size: 66px; font-weight: 800; letter-spacing: -0.03em; }
+  .lede { font-size: 23px; color: var(--muted); margin-top: 18px; max-width: 1300px; line-height: 1.5; }
+  .note { font-size: 14px; color: var(--faint); margin-top: 36px; max-width: 1200px; line-height: 1.6; }
+  .tbl { margin-top: 40px; border-collapse: collapse; font-size: 22px; }
+  .tbl td, .tbl th { padding: 12px 28px; border-top: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+  .tbl th { font-size: 15px; color: var(--muted); font-weight: 600; border-top: 0; }
+  .tbl td:first-child, .tbl th:first-child { text-align: left; }
+  .tbl .a { color: var(--accent); font-weight: 800; } .tbl .b { color: var(--warn); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="scene" id="sTitle"><div class="center">
+  <div class="eyebrow">RUA-JEV · 同一个 Qwen3.5-4B</div>
+  <div class="big" style="margin-top:16px">同一个模型，两种输出方式</div>
+  <div class="lede">左：OnePass，一次前向直接读出动作块，0 个 token。<br/>右：逐 token 写出同样的动作块（JSON），机械臂等它写完才动。</div>
+  <div class="note" id="tnote"></div>
+</div></div>
+
+<div class="scene" id="sMain">
+  <div class="top">
+    <div><div class="eyebrow" id="tidx"></div><div class="ins" id="ins"></div></div>
+    <div class="r"><div class="clock" id="clock">00:00.0</div><div class="badge rt" id="speed">实时 1×</div></div>
+  </div>
+  <div class="lane l">
+    <div class="hd"><span class="nm">OnePass-RUA</span><span class="tg">一次前向 · 0 token</span></div>
+    <div class="view"><img class="f" id="fa" /><div class="mk" id="mkA"></div><div class="ring" id="ringA"></div><div class="pop" id="popA"></div><div class="done" id="doneA"></div></div>
+    <div class="stats"><div class="st"><div class="k">已决策</div><div class="v" id="nA">0</div></div><div class="st hl"><div class="k">模型等待累计</div><div class="v" id="wA">0.00 s</div></div><div class="st"><div class="k">任务用时</div><div class="v" id="tA">—</div></div></div>
+  </div>
+  <div class="lane r">
+    <div class="hd"><span class="nm">逐 token 输出 JSON</span><span class="tg" id="btag"></span></div>
+    <div class="view"><img class="f" id="fb" /><div class="mk" id="mkB"></div><div class="stop" id="stopB">机械臂等待中</div><div class="tok" id="tokB"><div class="h">正在逐 token 生成动作 JSON…<span id="tokN"></span></div><div class="c" id="tokC"></div></div><div class="done" id="doneB"></div></div>
+    <div class="stats"><div class="st"><div class="k">已决策</div><div class="v" id="nB">0</div></div><div class="st hl"><div class="k">模型等待累计</div><div class="v" id="wB">0.00 s</div></div><div class="st"><div class="k">任务用时</div><div class="v" id="tB">—</div></div></div>
+  </div>
+  <div class="foot" id="foot"></div>
+</div>
+
+<div class="scene" id="sEnd"><div class="center">
+  <div class="eyebrow">RUA-JEV · 同一个 Qwen3.5-4B</div>
+  <div class="big" style="font-size:56px; margin-top:14px">机械臂等模型的时间</div>
+  <table class="tbl" id="tbl"></table>
+  <div class="note" id="enote"></div>
+</div></div>
+
+<script src="ws_manifest.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const P = new URLSearchParams(location.search);
+const IDS = (P.get("ids") || "cheese_bowl,wine_cab,bowl_stove").split(",");
+const BASE = Number(P.get("base") || 609);          // measured median, vLLM, ~133 tokens per action block
+const NTOK = Number(P.get("ntok") || 133);
+const FAST = Number(P.get("fast") || 3);
+const TITLE = 4.0, END = 5.0, HOLD = 1.6;
+$("btag").textContent = `同一模型 · vLLM 实测 ${BASE} ms / 次`;
+$("tnote").textContent = `两侧是同一条真实录制的轨迹。右侧每次决策按同一模型逐 token 输出 JSON 动作的实测中位数（vLLM，H20，约 ${NTOK} 个 token，${BASE} ms）等待，期间机械臂不动；屏幕上的 JSON 文字为示意。决策前后按实时 1× 播放，长时间执行段加速并标注。`;
+$("foot").textContent = `两侧为同一条真实录制的 OnePass 轨迹。右侧在每次决策处改为等待 ${BASE} ms（同一 Qwen3.5-4B 逐 token 输出 JSON 动作的实测中位数，vLLM，H20）；JSON 文字为示意。`;
+
+// ---- per-task source mapping ----
+const tasks = IDS.map((id) => {
+  const t = { id, ...window.WS.tasks[id] };
+  let off = 0;
+  t.bp = t.plans.map((p) => { const extra = Math.max(0, BASE - p.ms); const o = { ...p, start: p.t - p.ms + off, arrive: p.t + off + extra, off0: off, extra }; off += extra; return o; });
+  t.endB = t.end + off;
+  t.waitA = t.plans.reduce((s, p) => s + p.ms, 0);
+  t.waitB = t.plans.length * BASE;
+  t.len = t.endB + HOLD * 1000;
+  // speed map: real time within decision windows (either lane), FAST elsewhere
+  const win = [];
+  for (const p of t.bp) win.push([p.t - p.ms - 500, p.t + 1300], [p.start - 300, p.arrive + 1300]);
+  win.push([t.end - 400, t.end + 900], [t.endB - 400, t.len]);
+  const sp = (s) => (win.some(([a, b]) => s >= a && s <= b) ? 1 : FAST);
+  t.map = []; let v = 0;
+  for (let s = 0; s <= t.len; s += 10) { t.map.push(v); v += 10 / sp(s); }
+  t.vdur = v / 1000; t.sp = sp;
+  return t;
+});
+let acc = TITLE;
+for (const t of tasks) { t.o = acc; acc += t.vdur + 0.6; }
+const MAIN_END = acc, TOTAL = MAIN_END + END;
+window.TOTAL = TOTAL;
+
+const sumA = tasks.reduce((s, t) => s + t.waitA, 0), sumB = tasks.reduce((s, t) => s + t.waitB, 0);
+$("tbl").innerHTML = `<tr><th>任务</th><th>决策次数</th><th>OnePass 等待</th><th>逐 token 等待</th></tr>` +
+  tasks.map((t) => `<tr><td>「${t.instr}」</td><td>${t.plans.length}</td><td class="a">${(t.waitA / 1000).toFixed(2)} s</td><td class="b">${(t.waitB / 1000).toFixed(2)} s</td></tr>`).join("") +
+  `<tr><td><b>合计</b></td><td>${tasks.reduce((s, t) => s + t.plans.length, 0)}</td><td class="a">${(sumA / 1000).toFixed(2)} s</td><td class="b">${(sumB / 1000).toFixed(2)} s</td></tr>`;
+$("enote").textContent = `每次决策：OnePass 实测 ${Math.round(Math.min(...tasks.flatMap((t) => t.plans.map((p) => p.ms))))}–${Math.round(Math.max(...tasks.flatMap((t) => t.plans.map((p) => p.ms))))} ms；逐 token 输出 JSON 为 ${BASE} ms（vLLM 中位数）。同一模型在 HF eager 下逐 token 输出需 3.7 s / 次。`;
+
+const srcOf = (t, vms) => { let lo = 0, hi = t.map.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (t.map[m] <= vms) lo = m; else hi = m - 1; } return lo * 10; };
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const frameAt = (t, ms) => { const F = t.frames; let k = 0; while (k + 1 < F.length && F[k + 1] <= ms) k++; return F[k]; };
+const url = (t, f) => `${t.dir}/frames/${Math.round(f + t.t0)}.jpg`;
+const last = {};
+async function setImg(el, src) { if (last[el.id] !== src) { last[el.id] = src; el.src = src; await el.decode().catch(() => {}); } }
+const jsonOf = (p) => JSON.stringify({ L: p.n, slots: p.ops.map((o, i) => (p.pts[i] ? { op: o, cam: "agent", u: +p.pts[i][0].toFixed(3), v: +p.pts[i][1].toFixed(3), dx: 0, dy: 1, dz: 10, grip: "keep" } : { op: o, dz: 18, grip: o === "夹爪" ? "close" : "keep" })) });
+const fmt = (ms) => (ms / 1000).toFixed(2) + " s";
+
+function marker(el, p, dt) {
+  const pt = p && p.pts && p.pts[0];
+  if (!pt) { el.style.opacity = 0; return; }
+  el.style.left = pt[0] * 880 + "px"; el.style.top = pt[1] * 880 - 60 + "px";
+  el.style.opacity = clamp01(dt / 150) * clamp01(1 - (dt - 2600) / 400); el.style.transform = `scale(${1 + 0.6 * clamp01(1 - dt / 400)})`;
+}
+
+async function seek(T) {
+  $("sTitle").style.opacity = T < TITLE ? clamp01((TITLE - T) / 0.4) : 0;
+  $("sEnd").style.opacity = T > MAIN_END ? clamp01((T - MAIN_END) / 0.5) : 0;
+  $("sMain").style.opacity = T < TITLE ? clamp01((T - (TITLE - 0.4)) / 0.4) : (T > MAIN_END ? clamp01(1 - (T - MAIN_END) / 0.5) : 1);
+  let ti = 0; for (let i = 0; i < tasks.length; i++) if (T >= tasks[i].o) ti = i;
+  const t = tasks[ti];
+  const s = srcOf(t, Math.max(0, (T - t.o) * 1000));
+  $("tidx").textContent = `任务 ${ti + 1} / ${tasks.length} · 两侧同时开始`;
+  $("ins").textContent = `「${t.instr}」`;
+  $("clock").textContent = `00:${(s / 1000).toFixed(1).padStart(4, "0")}`;
+  const k = t.sp(s); const b = $("speed");
+  if (k === 1) { b.className = "badge rt"; b.textContent = "实时 1×"; } else { b.className = "badge fast"; b.textContent = `${k}× 加速 · 执行中`; }
+
+  // left lane: real recording
+  const jobs = [setImg($("fa"), url(t, frameAt(t, Math.min(s, t.end + 800))))];
+  let ca = -1; t.plans.forEach((p, j) => { if (s >= p.t) ca = j; });
+  const pa = ca >= 0 ? t.plans[ca] : null, dta = pa ? s - pa.t : 1e9;
+  $("ringA").style.opacity = clamp01(1 - dta / 900);
+  $("popA").style.opacity = pa ? clamp01(1 - (dta - 1500) / 400) : 0;
+  if (pa) $("popA").innerHTML = `${Math.round(pa.ms)} ms<small>一次前向 · ${pa.n === 1 && pa.ops[0] === "完成" ? "判断完成" : pa.n + " 步动作"}</small>`;
+  marker($("mkA"), pa, dta);
+  let wa = 0; t.plans.forEach((p) => { wa += clamp01((s - (p.t - p.ms)) / p.ms) * p.ms; });
+  $("nA").textContent = ca + 1; $("wA").textContent = fmt(wa);
+  const doneA = s >= t.end; $("doneA").style.opacity = doneA ? 1 : 0; $("doneA").textContent = `✓ 完成 ${(t.end / 1000).toFixed(1)} s`;
+  $("tA").textContent = doneA ? (t.end / 1000).toFixed(1) + " s" : "—";
+
+  // right lane: same trajectory, each decision takes BASE ms
+  let srcB = s, waiting = null, cb = -1;
+  for (const p of t.bp) {
+    if (s >= p.arrive) { cb++; continue; }
+    if (s >= p.start) { waiting = p; srcB = p.t - p.ms; break; }
+    srcB = s - p.off0; break;
+  }
+  if (cb === t.bp.length - 1 && !waiting) srcB = s - (t.endB - t.end);
+  jobs.push(setImg($("fb"), url(t, frameAt(t, Math.max(0, Math.min(srcB, t.end + 800))))));
+  const tok = $("tokB");
+  if (waiting) {
+    const prog = clamp01((s - waiting.start) / BASE), n = Math.round(prog * NTOK), txt = jsonOf(waiting);
+    tok.style.opacity = 1; $("stopB").style.opacity = 1;
+    $("tokN").textContent = `${n} / ~${NTOK} token · ${Math.round(prog * BASE)} ms`;
+    $("tokC").textContent = txt.slice(0, Math.round(prog * txt.length));
+  } else { tok.style.opacity = 0; $("stopB").style.opacity = 0; }
+  const pb = cb >= 0 ? t.bp[cb] : null; marker($("mkB"), pb, pb ? s - pb.arrive : 1e9);
+  let wb = 0; t.bp.forEach((p) => { wb += clamp01((s - p.start) / BASE) * BASE; });
+  $("nB").textContent = cb + 1; $("wB").textContent = fmt(wb);
+  const doneB = s >= t.endB; $("doneB").style.opacity = doneB ? 1 : 0; $("doneB").textContent = `✓ 完成 ${(t.endB / 1000).toFixed(1)} s`;
+  $("tB").textContent = doneB ? (t.endB / 1000).toFixed(1) + " s" : "—";
+  await Promise.all(jobs);
+}
+window.seek = seek;
+Promise.resolve(seek(0)).then(() => { window.READY = true; });
+</script>
+</body>
+</html>
