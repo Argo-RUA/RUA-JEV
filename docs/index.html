@@ -7,7 +7,7 @@
 <meta name="description" content="OnePass-RUA-4B-Preview: a voice-controlled robot-arm policy that decides a block of actions in one Qwen3.5-4B prefill, with zero decoded tokens (~75 ms per decision)." />
 <meta property="og:title" content="RUA-JEV · OnePass-RUA" />
 <meta property="og:description" content="Talk to a robot arm. It decides in one forward pass, with zero decoded tokens." />
-<meta property="og:image" content="static/rua_jev_teaser.png" />
+<meta property="og:image" content="static/poster_live.jpg" />
 <style>
   :root {
     --bg: #fbfbf9; --surface: #fff; --line: #e8e6e1; --line2: #f1efeb;
@@ -155,6 +155,7 @@
     .vgrid, .why, .cmds, .steps3 { grid-template-columns: 1fr; }
     .row, .axis { grid-template-columns: 130px 1fr; }
     nav a.l.hide { display: none; }
+    .val .x { display: none; }
   }
 </style>
 </head>
@@ -181,7 +182,7 @@
   </div>
 
   <div class="stage">
-    <video src="static/rua_jev_live.mp4" poster="static/thumb_live.png" autoplay muted loop playsinline controls preload="metadata"></video>
+    <video src="static/rua_jev_live.mp4" poster="static/poster_live.jpg" autoplay muted loop playsinline controls preload="metadata"></video>
   </div>
   <div class="caption">Real-time browser recording of the released web demo (no audio). Speech → Whisper → OnePass → System-0 → LIBERO simulation, all running live. Each segment is labeled with its true playback speed.</div>
 
@@ -194,7 +195,7 @@
 </div></header>
 
 <section><div class="wrap">
-  <div class="tldr"><b>TL;DR.</b> Language-model robot agents usually <i>write</i> each action as text, token by token, and the arm waits. OnePass-RUA runs a single Qwen3.5-4B prefill over speech, receipts and two camera views, skips the 248K-word output layer, and decodes a whole action block, including a pixel-accurate pointer, with a 5.25M-parameter head. You say a sentence; about 0.1 s after it is recognized, the arm starts to move.</div>
+  <div class="tldr"><b>TL;DR.</b> Language-model robot agents usually <i>write</i> each action as text, token by token, and the arm waits. OnePass-RUA runs a single Qwen3.5-4B prefill over speech, receipts and two camera views, skips the 248K-word output layer, and decodes a whole action block, including a pixel-accurate pointer, with a 5.25M-parameter head. In the live recording, each decision took 73–119 ms after the sentence was recognized.</div>
 </div></section>
 
 <section id="videos"><div class="wrap">
@@ -203,12 +204,12 @@
   <p class="lede">Two cuts. The live recording is the actual web UI in this repository; the promo puts OnePass next to the same model decoding its action as JSON.</p>
   <div class="vgrid">
     <div class="vcard">
-      <video src="static/rua_jev_live.mp4" poster="static/thumb_live.png" controls muted playsinline preload="none"></video>
+      <video src="static/rua_jev_live.mp4" poster="static/poster_live.jpg" controls muted playsinline preload="none"></video>
       <div class="b"><h3><span class="tag g">LIVE</span>Real-time screen recording · 0:44</h3>
         <p>Five spoken commands, all completed: three in a row on one table, then the stove and the cabinet door. 10 decisions, 73–119 ms each; Whisper 69–123 ms per sentence.</p></div>
     </div>
     <div class="vcard">
-      <video src="static/rua_jev_promo.mp4" poster="static/thumb_promo.png" controls muted playsinline preload="none"></video>
+      <video src="static/rua_jev_promo.mp4" poster="static/poster_promo.jpg" controls muted playsinline preload="none"></video>
       <div class="b"><h3><span class="tag b">PROMO</span>OnePass vs. token-by-token · 0:33</h3>
         <p>Multi-turn voice control, a 5× slow-motion race against the JSON-writing baseline, and eight tasks. Footage is real closed-loop simulation; the token stream is paced at the measured vLLM median.</p></div>
     </div>
@@ -274,18 +275,19 @@
   <h2 style="margin-top:56px">Run it yourself</h2>
   <div class="steps3">
     <div><b>1 · Two environments</b>Python 3.11/3.12 for the model server, Python 3.10 for LIBERO. They talk over pipes.</div>
-    <div><b>2 · One checkpoint</b>LoRA + head weights (~137 MB). Qwen3.5-4B and Whisper-small come from the Hub.</div>
+    <div><b>2 · One checkpoint</b>LoRA + head weights (~137 MB, release coming soon). Qwen3.5-4B and Whisper-small come from the Hub.</div>
     <div><b>3 · Open the page</b>Chrome or Edge on localhost (or an SSH tunnel), turn on the mic, and speak.</div>
   </div>
-  <pre><button class="copy">Copy</button><span class="c"># model server (Python 3.11/3.12) and simulator (Python 3.10)</span>
-pip install -r requirements.txt
-pip install -r requirements-sim.txt   <span class="c"># in the 3.10 venv, plus LIBERO</span>
+  <pre><button class="copy">Copy</button><span class="c"># model server: Python 3.11/3.12; simulator: Python 3.10 (+ LIBERO)</span>
+python3 -m venv .venv-demo && .venv-demo/bin/pip install -r requirements.txt
+python3.10 -m venv .venv-sim && .venv-sim/bin/pip install -r requirements-sim.txt
 
+source .venv-demo/bin/activate
 python -m onepass_demo.server --port 8765 \
   --base-model Qwen/Qwen3.5-4B \
   --ckpt-path checkpoints/onepass_rua_4b_preview.pt \
   --whisper-model openai/whisper-small \
-  --sim-python /path/to/.venv-sim/bin/python
+  --sim-python .venv-sim/bin/python
 <span class="c"># then open http://127.0.0.1:8765</span></pre>
   <p class="note">Full instructions, single-step inference without the simulator, and the video tooling are in the <a href="https://github.com/Argo-RUA/RUA-JEV#-quick-start">README</a>. The preview checkpoint is trained only on the LIBERO-Goal tabletop scene.</p>
 </div></section>

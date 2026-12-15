@@ -17,7 +17,7 @@
 **RUA-JEV** releases **`OnePass-RUA-4B-Preview`**, a voice-controlled robot-arm policy on Qwen3.5-4B, together with a real-time web demo. Instead of writing its action as text, the model runs **one prefill**, skips the output layer, and reads a block of up to 4 actions plus a pixel pointer from the hidden states with a 5.25M-parameter head. One decision takes **~75 ms** on a single H20.
 
 <div align="center">
-<a href="assets/rua_jev_live.mp4"><img src="assets/rua_jev_demo.gif" alt="Spoken commands executed one forward pass at a time" width="100%"/></a>
+<a href="assets/rua_jev_promo.mp4"><img src="assets/rua_jev_demo.gif" alt="Spoken commands executed one forward pass at a time" width="100%"/></a>
 </div>
 
 ## Why it is fast
@@ -30,7 +30,7 @@ Qwen3.5-4B, one NVIDIA H20, batch 1, time per decision:
 
 | Qwen3.5-4B used as … | Output | Latency |
 | :--- | :--- | ---: |
-| **OnePass-RUA (ours)** | **≤ 4 actions, 0 tokens** | **75.5 ms** |
+| **OnePass-RUA (ours, HF eager)** | **≤ 4 actions, 0 tokens** | **75.5 ms** |
 | Fine-tuned, writes the action as JSON (vLLM) | ~133 tokens | 609 ms |
 | Untuned zero-shot agent, thinking off (vLLM) | ~268 tokens | 1.12 s |
 | Untuned zero-shot agent, thinking on (vLLM) | > 4,096 tokens | > 16.7 s |
@@ -40,15 +40,18 @@ A comparison with VLAs, world-action models and LLM agents is on the [project pa
 ## Quick start
 
 ```bash
-# model server (Python 3.11/3.12) and simulator (Python 3.10, plus LIBERO)
-pip install -r requirements.txt
-pip install -r requirements-sim.txt
+# model server: Python 3.11/3.12
+python3 -m venv .venv-demo && .venv-demo/bin/pip install -r requirements.txt
+# simulator: Python 3.10, plus LIBERO (see below)
+python3.10 -m venv .venv-sim && .venv-sim/bin/pip install -r requirements-sim.txt
+
+source .venv-demo/bin/activate
 
 python -m onepass_demo.server --port 8765 \
   --base-model Qwen/Qwen3.5-4B \
   --ckpt-path checkpoints/onepass_rua_4b_preview.pt \
   --whisper-model openai/whisper-small \
-  --sim-python /path/to/.venv-sim/bin/python
+  --sim-python .venv-sim/bin/python
 ```
 
 Open http://127.0.0.1:8765 in Chrome or Edge, click **开启实时语音**, and try:
@@ -61,7 +64,7 @@ Open http://127.0.0.1:8765 in Chrome or Edge, click **开启实时语音**, and 
 <br/>
 
 - The server runs on **Linux** (WSL2 on Windows). The model and the simulator use separate virtual environments and talk over pipes (`--sim-python`). For LIBERO: `git clone https://github.com/Lifelong-Robot-Learning/LIBERO.git && pip install -e LIBERO` in the Python 3.10 environment.
-- Put the checkpoint (`onepass_rua_4b_preview.pt`, ~137 MB, LoRA + head) in `checkpoints/`. Qwen3.5-4B and Whisper-small load from the Hugging Face Hub or a local path.
+- The checkpoint (`onepass_rua_4b_preview.pt`, ~137 MB, LoRA + head) will be released soon; put it in `checkpoints/`. Qwen3.5-4B and Whisper-small load from the Hugging Face Hub or a local path.
 - On a remote GPU server, use `ssh -N -L 8765:127.0.0.1:8765 <server>`; browsers only allow the microphone on `localhost` or HTTPS. Stream size: `--stream-size`, `--stream-wrist-size`, `--stream-quality`.
 - One decision without the simulator: `python scripts/infer_once.py --base-model Qwen/Qwen3.5-4B --ckpt-path checkpoints/onepass_rua_4b_preview.pt --agent-img a.jpg --wrist-img w.jpg --instruction "把奶油奶酪放进碗里"`
 - Videos and figures are rebuilt with the tools in `scripts/promo/` (headless-browser composers and the live-demo recorder).
