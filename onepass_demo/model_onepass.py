@@ -195,7 +195,9 @@ def decode_action_block(
     offset_frame: str = "cam_horiz",
 ) -> List[ActionSlot]:
     """Decode one sample's (L, fields[K, 13]) into a List[ActionSlot] of length L."""
-    L = max(1, min(int(block_len), int(field_ids.shape[0])))
+    L = int(block_len)
+    if not 1 <= L <= int(field_ids.shape[0]):
+        raise ValueError(f"block_len must be in [1, {int(field_ids.shape[0])}], got {L}")
     arr = field_ids[:L].detach().cpu().tolist()
     return [decode_ids_to_slot(row, offset_frame=offset_frame) for row in arr]
 

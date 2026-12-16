@@ -589,7 +589,7 @@ class StreamingDemoEnv:
 
             if (
                 not slot_guard
-                and outcome == "stopped"
+                and outcome in ("stopped", "timeout")  # timeout: the per-action step cap ran out before the target
                 and slot.op != "GUARDED_PUSH"
                 and slot.contact_mode != "guarded"
                 and pos_err_cm > env.guard_cfg.stall_err_thresh_cm
@@ -659,7 +659,7 @@ class StreamingDemoEnv:
                 for r in receipts
             ],
         }
-        return self._pack_obs(proprio, scene_reused=True, fresh_display=False), wire_res
+        return self._pack_obs(proprio, scene_reused=True), wire_res  # fresh render: the last streamed frame can lag
 
     def close(self) -> None:
         if self.env is not None:

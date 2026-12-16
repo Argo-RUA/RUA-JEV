@@ -536,11 +536,12 @@ async function _ensureMicStarted() {
         }
       } else if (vadSpeaking) {
         pcmChunks.push(pcm16); totalPcmSamples += pcm16.length; vadSilenceMs += chunkMs;
-        if (vadSilenceMs >= SILENCE_MS_TO_COMMIT || totalPcmSamples >= MAX_UTTER_SAMPLES) {
-          vadSpeaking = false; vadSilenceMs = 0;
-          $("micBtn").classList.remove("speaking");
-          _flushUtterance();
-        }
+      }
+      // Commit after a pause, or at the length cap even if the speaker never pauses
+      if (vadSpeaking && (vadSilenceMs >= SILENCE_MS_TO_COMMIT || totalPcmSamples >= MAX_UTTER_SAMPLES)) {
+        vadSpeaking = false; vadSilenceMs = 0;
+        $("micBtn").classList.remove("speaking");
+        _flushUtterance();
       }
     };
     micSource.connect(micProcessor);
@@ -631,7 +632,11 @@ function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.onopen = () => setConn("已连接", "green");
-  ws.onclose = () => { setConn("重新连接中", "red"); setTimeout(connect, 2000); };
+  ws.onclose = (ev) => {
+    // 4000: another page took over the arm; reconnecting would just take it back
+    if (ev.code === 4000) { setConn("已被其他页面接管，刷新以重新控制", "red"); return; }
+    setConn("重新连接中", "red"); setTimeout(connect, 2000);
+  };
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.type === "status") {
@@ -643,8 +648,13 @@ function connect() {
       if (m.block_result) {
         const br = m.block_result;
         const gLabel = br.guard_reason_zh || br.guard_reason;
-        if (m.success || br.terminated_by_policy) {
-          updateLatestVoiceMeta(`完成，模型自主停止（${br.block_native_steps} 个仿真步）`, "done");
+        // `success` is the scene's built-in LIBERO goal; a spoken command on the same table is judged by the
+        // policy itself (TERMINATE), so the two are labelled differently.
+        if (m.success) {
+          updateLatestVoiceMeta(`场景任务成功（${br.block_native_steps} 个仿真步）`, "done");
+          updateMiniSlots(currentSlots, -1);
+        } else if (br.terminated_by_policy) {
+          updateLatestVoiceMeta(`模型判断已完成并停止（${br.block_native_steps} 个仿真步）`, "done");
           updateMiniSlots(currentSlots, -1);
         } else if (br.guard_triggered) {
           updateLatestVoiceMeta(`安全守卫：${gLabel}（执行了 ${br.effective_prefix_m}/${br.requested_len} 步）`, "warn");

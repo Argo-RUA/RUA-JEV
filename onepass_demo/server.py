@@ -47,7 +47,6 @@ _HEADER_STRUCT = struct.Struct("<Q")
 DEFAULT_MODEL = "Argo-RUA/OnePass-RUA-4B-Preview"
 DEFAULT_WHISPER_MODEL = "openai/whisper-small"
 MODEL_LABEL = "OnePass-RUA-4B-Preview"
-MODEL_VRAM_GB = 9.5  # bf16 weights + activations of one forward pass
 
 RUNTIME_CFG: Dict[str, Any] = {
     "model": DEFAULT_MODEL,
@@ -72,51 +71,21 @@ VOICE_HALLUCINATION_SUBSTRINGS = (
 )
 
 VOICE_HALLUCINATION_EXACT = {
-    "谢谢", "謝謝", "谢谢大家", "謝謝大家", "感谢", "感謝",
-    "好的", "好吧", "嗯好的", "嗯", "啊", "哦", "呃", "you", "You", "bye", "Bye",
+    "谢谢", "謝謝", "谢谢大家", "謝謝大家", "感谢", "感謝", "you", "bye",
 }
 
-_VALID_EN_CMD_WORDS = {
-    "move", "up", "down", "left", "right", "forward", "backward", "back",
-    "open", "close", "gripper", "release", "drop", "stop", "halt", "freeze",
-    "pick", "grab", "put", "place", "push", "turn", "on", "off", "rotate",
-    "bowl", "plate", "bottle", "wine", "cheese", "stove", "drawer", "cabinet",
-    "rack", "table", "top", "middle", "home", "reset", "center", "swap", "tidy",
-}
+_FILLER_CHARS = set("嗯啊哦呃唉喂哈唔哎 ")
+_PUNCT = str.maketrans("", "", "。，！？.,!? ")
 
 
 def _is_noise_or_hallucination(text: str) -> bool:
-    """True for empty text and typical Whisper hallucinations on silence; other text goes to the policy unchanged."""
-    t = (
-        text.strip()
-        .replace("。", "")
-        .replace("，", "")
-        .replace("！", "")
-        .replace("？", "")
-        .replace(".", "")
-        .replace(",", "")
-        .replace("!", "")
-        .replace("?", "")
-        .strip()
-    )
-    if len(t) == 0:
-        return True
-    if t in VOICE_HALLUCINATION_EXACT or t.lower() in VOICE_HALLUCINATION_EXACT:
-        return True
-    if len(t) == 1 and t not in ("停", "上", "下", "左", "右", "前", "后", "後", "开", "開", "关", "關", "抓", "放"):
-        return True
-    if set(t) <= {"嗯", "啊", "哦", "呃", "唉", "喂", "哈", "唔", "哎", " "}:
+    """True for empty text, pure filler sounds and the phrases Whisper typically hallucinates on silence.
+    Anything else goes to the policy unchanged."""
+    t = text.translate(_PUNCT).strip()
+    if not t or set(t) <= _FILLER_CHARS:
         return True
     tl = t.lower()
-    for bad in VOICE_HALLUCINATION_SUBSTRINGS:
-        if bad.lower() in tl:
-            return True
-    # Reject pure short ASCII garbage (e.g. "by bwd6", "xf3", "aa") that contains no valid English command word
-    if all(ord(ch) < 128 for ch in t):
-        words = [w for w in tl.replace("-", " ").replace("_", " ").split() if w]
-        if not words or not any(w in _VALID_EN_CMD_WORDS for w in words):
-            return True
-    return False
+    return tl in VOICE_HALLUCINATION_EXACT or any(bad.lower() in tl for bad in VOICE_HALLUCINATION_SUBSTRINGS)
 
 
 def _send_frame(fd: int, obj: Any) -> None:
@@ -312,11 +281,6 @@ class ModelManager:
         self.last_used = time.time()
         if self.model is not None:
             return {"reused": True, **self.gpu_status()}
-        if self.device.type == "cuda":
-            free_gb = torch.cuda.mem_get_info(self.device)[0] / (1024**3)
-            need_gb = MODEL_VRAM_GB + 1.5
-            if free_gb < need_gb:
-                raise RuntimeError(f"GPU has {free_gb:.1f} GB free, the model needs ~{need_gb:.1f} GB.")
         t0 = time.perf_counter()
         self.model, self.processor = load_onepass_policy(RUNTIME_CFG["model"], self.device)
         load_sec = time.perf_counter() - t0
@@ -354,8 +318,6 @@ class ModelManager:
                 v_wrist=v_wrist,
                 pointer_head=pt,
                 deterministic=True,
-                temperature=0.0,
-                force_block_len=None,
             )
             if self.device.type == "cuda":
                 torch.cuda.synchronize(self.device)
@@ -564,9 +526,40 @@ async def api_unload() -> JSONResponse:
     return JSONResponse({"ok": True, "gpu": MODEL_MGR.gpu_status()})
 
 
+# There is one simulated arm, so one page controls it at a time. A new connection takes over: the previous page
+# is told, closed with TAKEOVER_CLOSE_CODE (the page does not auto-reconnect on it), and its run is stopped first.
+TAKEOVER_CLOSE_CODE = 4000
+CONTROLLER: Dict[str, Any] = {"ws": None, "released": None}
+CONTROLLER_LOCK = asyncio.Lock()
+
+
+async def _take_control(ws: WebSocket) -> asyncio.Event:
+    async with CONTROLLER_LOCK:
+        prev_ws, prev_released = CONTROLLER["ws"], CONTROLLER["released"]
+        if prev_ws is not None:
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError, OSError):
+                await prev_ws.send_json({"type": "error", "error": "另一个页面接管了机械臂控制，此页面已断开。"})
+                await prev_ws.close(code=TAKEOVER_CLOSE_CODE)
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(prev_released.wait(), timeout=20.0)
+        released = asyncio.Event()
+        CONTROLLER.update(ws=ws, released=released)
+        return released
+
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
     await ws.accept()
+    released = await _take_control(ws)
+    try:
+        await _control_session(ws)
+    finally:
+        if CONTROLLER["ws"] is ws:
+            CONTROLLER.update(ws=None, released=None)
+        released.set()
+
+
+async def _control_session(ws: WebSocket) -> None:
     loop = asyncio.get_running_loop()
     sim = await asyncio.to_thread(_get_sim)
 
@@ -597,10 +590,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
 
     async def send_json(payload: Dict[str, Any]) -> None:
         async with send_lock:
-            try:
+            # A closed socket raises WebSocketDisconnect, or RuntimeError/OSError depending on the server backend.
+            # The receive loop handles the disconnect itself.
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError, OSError):
                 await ws.send_json(payload)
-            except Exception:
-                pass  # client already gone; the receive loop handles the disconnect
 
     def emit_obs(obs: Dict[str, Any], status: str = "就绪", extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         msg = {
@@ -699,7 +692,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 )
 
             calls_this_run = 0
-            while not state["stop_requested"] and calls_this_run < max_calls:
+            # A pending redirect always gets its turn, even if this command used up its call budget.
+            while not state["stop_requested"] and (calls_this_run < max_calls or state["pending_instruction"]):
                 # A command that arrived mid-run: switch the instruction on the current table and replan.
                 if state["pending_instruction"]:
                     new_txt = state["pending_instruction"]
@@ -895,8 +889,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
 
             elif action == "stop":
                 state["pending_instruction"] = None
-                await stop_running()
-                await send_json({"type": "status", "status": "已紧急停止机械臂（快捷键 Esc）。"})
+                if await stop_running():
+                    await send_json({"type": "status", "status": "已紧急停止机械臂（快捷键 Esc）。"})
+                else:
+                    await send_json({"type": "error", "error": "已发出停止请求，但当前动作 15 秒内仍未结束，请稍候。"})
 
             elif action == "set_speed":
                 state["stream_every_n"] = max(1, min(8, int(msg.get("stream_every_n", 3))))
