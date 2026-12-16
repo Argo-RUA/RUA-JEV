@@ -14,7 +14,7 @@
 
 </div>
 
-**RUA-JEV** releases **`OnePass-RUA-4B-Preview`**, a voice-controlled robot-arm policy on Qwen3.5-4B, together with a real-time web demo. Instead of writing its action as text, the model runs **one prefill**, skips the output layer, and reads a block of up to 4 actions plus a pixel pointer from the hidden states with a 5.2M-parameter head. One decision takes **~75 ms** on a single H20.
+**RUA-JEV** releases **`OnePass-RUA-4B-Preview`**, a robot-arm policy on Qwen3.5-4B that takes a text instruction and two camera views, together with a real-time web demo where you speak the instruction (Whisper turns it into text). Instead of writing its action as text, the model runs **one prefill**, skips the output layer, and reads a block of up to 4 actions plus a pixel pointer from the hidden states with a 5.2M-parameter head. One decision takes **~75 ms** on a single H20.
 
 ## Why it is fast
 

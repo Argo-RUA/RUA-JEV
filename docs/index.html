@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>RUA-JEV · OnePass-RUA: talk to a robot arm, decide in one forward pass</title>
-<meta name="description" content="OnePass-RUA-4B-Preview: a voice-controlled robot-arm policy that decides a block of actions in one Qwen3.5-4B prefill, with zero decoded tokens (~75 ms per decision)." />
+<meta name="description" content="OnePass-RUA-4B-Preview: a robot-arm policy that takes a text instruction and two camera views and decides a block of actions in one Qwen3.5-4B prefill, with zero decoded tokens (~75 ms per decision)." />
 <meta property="og:title" content="RUA-JEV · OnePass-RUA" />
 <meta property="og:description" content="Talk to a robot arm. It decides in one forward pass, with zero decoded tokens." />
 <meta property="og:image" content="static/poster_live.jpg" />
@@ -179,7 +179,7 @@
 </div></header>
 
 <section><div class="wrap">
-  <div class="tldr"><b>TL;DR.</b> Language-model robot agents usually <i>write</i> each action as text, token by token, and the arm waits. OnePass-RUA runs a single Qwen3.5-4B prefill over speech, receipts and two camera views, skips the 248K-word output layer, and decodes a whole action block, including a pixel-accurate pointer, with a 5.2M-parameter head. In the live recording, four spoken tasks were completed with 11 decisions of 79–117 ms each.</div>
+  <div class="tldr"><b>TL;DR.</b> Language-model robot agents usually <i>write</i> each action as text, token by token, and the arm waits. OnePass-RUA runs a single Qwen3.5-4B prefill over the text instruction, receipts and two camera views, skips the 248K-word output layer, and decodes a whole action block, including a pixel-accurate pointer, with a 5.2M-parameter head. In the live demo recording, four spoken tasks (transcribed to text by Whisper) were completed with 11 decisions of 79–117 ms each.</div>
 </div></section>
 
 <section id="videos"><div class="wrap">
@@ -235,7 +235,7 @@
   <p class="lede">Latencies reported by each paper, on different hardware and with different outputs per call. Read them as orders of magnitude, not as a benchmark.</p>
   <div class="filters" id="filters"></div>
   <div class="tablewrap"><table class="ctx" id="ctx"></table></div>
-  <div class="take"><b>Takeaway.</b> OnePass is in the same per-call range as action-chunk VLAs such as π0 and GR00T N1 while keeping a general VLM that takes free-form, multi-turn speech, and it is one to two orders of magnitude faster than using an LLM or VLM as a text-writing agent.</div>
+  <div class="take"><b>Takeaway.</b> OnePass is in the same per-call range as action-chunk VLAs such as π0 and GR00T N1 while keeping a general VLM that takes free-form, multi-turn text instructions, and it is one to two orders of magnitude faster than using an LLM or VLM as a text-writing agent.</div>
   <details><summary>Notes on the comparison</summary><ul>
     <li>Most VLA and world-model numbers are per action chunk; OpenVLA and RT-2 output one action per call. Control rates from executing chunks (e.g. "50 Hz") are not model latency and are not listed.</li>
     <li>Cloud and API numbers (RT-2, Text2Motion) include network time.</li>
