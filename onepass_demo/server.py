@@ -400,6 +400,8 @@ class ModelManager:
             lora_r = int(ckpt_args.get("lora_r", 16))
             lora_alpha = int(ckpt_args.get("lora_alpha", 32))
             freeze_backbone = bool(ckpt_args.get("freeze_backbone", False))
+            # Released weights: LoRA already merged into model_path; the .pt only holds the action heads.
+            merged_backbone = bool(ckpt_args.get("merged_backbone", False))
 
             max_bl = int(ckpt_args.get("max_slots", 4)) if ckpt_args else 4
             if ckpt_args and ckpt_args.get("algo") == "single_step":
@@ -415,7 +417,7 @@ class ModelManager:
                 config=cfg,
                 torch_dtype=torch.bfloat16,
                 device_map={"": str(self.device)},
-                use_lora=(not freeze_backbone),
+                use_lora=(not freeze_backbone and not merged_backbone),
                 lora_r=lora_r,
                 lora_alpha=lora_alpha,
                 freeze_backbone=freeze_backbone,

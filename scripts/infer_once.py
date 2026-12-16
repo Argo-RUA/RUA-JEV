@@ -56,7 +56,8 @@ def main() -> None:
         config=cfg,
         torch_dtype=(torch.bfloat16 if device.type == "cuda" else torch.float32),
         device_map={"": str(device)},
-        use_lora=True,
+        # Released weights: the LoRA is already merged into --base-model and the .pt only holds the heads.
+        use_lora=not bool(ckpt_args.get("merged_backbone", False)),
         lora_r=int(ckpt_args.get("lora_r", 16)),
         lora_alpha=int(ckpt_args.get("lora_alpha", 32)),
     )
