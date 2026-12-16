@@ -223,7 +223,8 @@
   <div class="kicker">Method</div>
   <h2>Why it is fast</h2>
   <p class="lede">The baseline spends most of its time after the prefill, writing about 133 tokens. OnePass stops after the prefill.</p>
-  <div class="fig"><img src="static/rua_jev_architecture.png" alt="Text-action baseline versus OnePass-RUA" loading="lazy" /></div>
+  <div class="fig" style="padding:0;overflow:hidden"><video src="static/rua_jev_arch.mp4" autoplay muted loop playsinline preload="auto" style="display:block;width:100%"></video></div>
+  <details style="margin-top:12px"><summary>Detailed diagram</summary><div class="fig" style="margin-top:12px"><img src="static/rua_jev_architecture.png" alt="Detailed architecture: text-action baseline versus OnePass-RUA" loading="lazy" /></div></details>
   <div class="why">
     <div class="c"><div class="num">01</div><h4>One prefill, no decoding loop</h4><p>Command, System-0 receipt, three history steps and the two current views go through Qwen3.5-4B once. There is no second forward pass.</p></div>
     <div class="c"><div class="num">02</div><h4>Read hidden states, not words</h4><p>The 2560 × 248K output layer is never run. Coordinates come from a 2 × 112 × 112 heatmap, not from digits written as text.</p></div>
