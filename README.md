@@ -69,6 +69,14 @@ Open http://127.0.0.1:8765 in Chrome or Edge, click **开启实时语音**, and 
 
 </details>
 
+## Roadmap
+
+- [x] Code and real-time web demo
+- [ ] Model weights on Hugging Face
+- [ ] Technical report
+- [ ] Training code and data generation pipeline
+- [ ] More scenes and a broader evaluation
+
 ## Limitations
 
 This is a preview release. With the compute we have, it has been trained and checked in one setting only:

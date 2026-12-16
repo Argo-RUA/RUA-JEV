@@ -145,6 +145,10 @@
   .steps3 div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; font-size: 14.5px; color: var(--muted); }
   .steps3 b { color: var(--text); display: block; font-size: 15px; margin-bottom: 2px; }
 
+  .road { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; margin-top: 20px; }
+  .ri { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; font-size: 15.5px; display: flex; align-items: center; gap: 12px; }
+  .ri .ck { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #d6d2ca; flex: none; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; }
+  .ri.done .ck { background: var(--ok); border-color: var(--ok); }
   footer { margin-top: 80px; border-top: 1px solid var(--line); padding: 28px 0 48px; color: var(--muted); font-size: 13.5px; }
   footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
 
@@ -258,6 +262,18 @@
     <li>UniPi's number is a third-party measurement reported in the UVA paper.</li>
     <li>OnePass is measured by us with HF eager; a vLLM prefill of the same backbone takes 75 ms (p50) on its own.</li>
   </ul></details>
+</div></section>
+
+<section id="roadmap"><div class="wrap">
+  <div class="kicker">Roadmap</div>
+  <h2>What comes next</h2>
+  <div class="road">
+    <div class="ri done"><span class="ck">✓</span>Code and real-time web demo</div>
+    <div class="ri"><span class="ck"></span>Model weights on Hugging Face</div>
+    <div class="ri"><span class="ck"></span>Technical report</div>
+    <div class="ri"><span class="ck"></span>Training code and data generation pipeline</div>
+    <div class="ri"><span class="ck"></span>More scenes and a broader evaluation</div>
+  </div>
 </div></section>
 
 <section id="limits"><div class="wrap">
