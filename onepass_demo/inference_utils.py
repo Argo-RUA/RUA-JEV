@@ -1,7 +1,5 @@
 """
-Minimal Inference Prompt Builder & Wire Helpers for RUA-JEV (OnePass-RUA-4B-Preview).
-
-Standalone inference-only module (no training dependencies).
+Prompt builder and display / wire helpers for OnePass-RUA inference.
 """
 from __future__ import annotations
 
@@ -21,6 +19,7 @@ from .action_schema import (
     RETRACT_Z_BINS_M,
     ROTATE_DEG_BINS,
 )
+from .model_onepass import OP_ACTIVE_FIELDS, configure_qwen35_processor
 
 _GRID_SPEC = PointerGridSpec(image_size=448)
 
@@ -101,8 +100,9 @@ def slot_summary(slot: ActionSlot, idx: int) -> Dict[str, Any]:
     detail = ""
     if slot.op in ("MOVE_TO_ANCHOR", "LOOK_AT", "GUARDED_PUSH"):
         cam = "全局相机" if slot.cam == "agentview" else "腕部相机"
+        # LOOK_AT has no offset fields (they decode to bin 0), so only show offsets where they are used.
         off = [DX_BINS_M[slot.dx_bin], DY_BINS_M[slot.dy_bin], DZ_BINS_M[slot.dz_bin]]
-        if any(abs(x) > 1e-6 for x in off):
+        if "dx" in OP_ACTIVE_FIELDS[slot.op] and any(abs(x) > 1e-6 for x in off):
             detail = f"{cam} · 偏移 ({off[0]*100:+.0f}, {off[1]*100:+.0f}, {off[2]*100:+.0f} cm)"
         else:
             detail = f"{cam} · 指向目标"
@@ -132,11 +132,12 @@ def build_batched_obs_inputs(
     obs_batch: Sequence[Dict[str, Any]],
     device: torch.device,
     system_prompt: Optional[str] = None,
-    padding_side: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Build Qwen3.5 dual-view + history + receipt multimodal prompt tensors for OnePass inference."""
-    from .model_onepass import configure_qwen35_processor
-
+    """
+    Build the Qwen3.5 multimodal prompt tensors (history views + receipts, current dual views,
+    instruction) for OnePass inference. Each obs needs `instruction`, `agent_rgb`, `wrist_rgb`;
+    `history_pairs` and `receipt_text` are optional.
+    """
     configure_qwen35_processor(processor)
     sys_text = system_prompt or (
         "You are OnePass-RUA, a robotic manipulation controller. "
@@ -147,8 +148,8 @@ def build_batched_obs_inputs(
     texts: List[str] = []
     images: List[Image.Image] = []
     for obs in obs_batch:
-        ag = _as_pil(obs["agent_pil"] if obs.get("agent_pil") is not None else obs["agent_rgb"])
-        wr = _as_pil(obs["wrist_pil"] if obs.get("wrist_pil") is not None else obs["wrist_rgb"])
+        ag = _as_pil(obs["agent_rgb"])
+        wr = _as_pil(obs["wrist_rgb"])
         content: List[Dict[str, Any]] = [{"type": "text", "text": f"Task: {obs['instruction']}\n"}]
         hist = obs.get("history_pairs") or []
         if hist:
@@ -176,22 +177,11 @@ def build_batched_obs_inputs(
             {"role": "system", "content": sys_text},
             {"role": "user", "content": content},
         ]
-        try:
-            txt = processor.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
-            )
-        except TypeError:
-            txt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        txt = processor.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
+        )
         texts.append(txt)
 
-    tok = getattr(processor, "tokenizer", None)
-    orig_side = getattr(tok, "padding_side", None) if tok is not None else None
-    if padding_side is not None and tok is not None:
-        tok.padding_side = padding_side
-    try:
-        inputs = processor(text=texts, images=images, return_tensors="pt", padding=True)
-    finally:
-        if padding_side is not None and tok is not None and orig_side is not None:
-            tok.padding_side = orig_side
+    inputs = processor(text=texts, images=images, return_tensors="pt", padding=True)
 
     return {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}

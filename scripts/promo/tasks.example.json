@@ -1,0 +1,8 @@
+[
+ {"id": "cheese_bowl", "instruction": "把奶油奶酪放进碗里"},
+ {"id": "stove_on", "instruction": "打开灶台开关"},
+ {"id": "wine_cab", "instruction": "把酒瓶放到柜子上面"},
+ {"id": "bowl_stove", "instruction": "把黑碗放到灶台上"},
+ {"id": "bowl_plate", "instruction": "把黑碗放到盘子上"},
+ {"id": "mid_drawer", "instruction": "打开中间的抽屉"}
+]

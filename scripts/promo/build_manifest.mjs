@@ -1,5 +1,5 @@
-// Build manifest.js for compose.html from a footage directory produced by scripts/record_promo.py.
-// Usage: node build_manifest.mjs <footage_dir> --hero <task_id> --grid id1,id2,... [--hero-speed 3] [--out manifest.js]
+// Build manifest.js (window.FOOTAGE, read by architecture.html) from a footage directory produced by scripts/record_promo.py.
+// Usage: node build_manifest.mjs <footage_dir> --teaser <task_id> [--out manifest.js]   (architecture.html shows that task's first pointing plan)
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";

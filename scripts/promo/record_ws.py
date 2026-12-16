@@ -5,8 +5,10 @@ agent/wrist frame plus each plan (measured vlm_ms, action slots, heatmaps) with 
 timestamps. Run it next to the server (e.g. on the GPU box) so frame timing is not distorted
 by network bandwidth. Output: <out>/<task_id>/{frames/*.jpg, wrist/*.jpg, events.json}.
 
-python scripts/promo/record_ws.py --url ws://127.0.0.1:8765/ws --tasks tasks.json --out footage_ws
-tasks.json: [{"id": "cheese_bowl", "instruction": "把奶油奶酪放进碗里"}, ...]
+python scripts/promo/record_ws.py --url ws://127.0.0.1:8765/ws --tasks scripts/promo/tasks.example.json --out footage_ws
+tasks.json: a list of {"id", "instruction"} objects; optional per-task "task_id" / "trial_id" (LIBERO-Goal scene,
+default --task-id / --trial-id) and "perturbation" (sent to the server reset; server default "none").
+The ids in tasks.example.json are the ones grid_compose.html and race_compose.html use by default.
 """
 import argparse
 import asyncio
@@ -38,7 +40,9 @@ async def record_task(ws, spec, out: Path, args):
     (d / "frames").mkdir(parents=True, exist_ok=True)
     (d / "wrist").mkdir(parents=True, exist_ok=True)
     reset = {"action": "reset", "suite": "libero_goal", "task_id": spec.get("task_id", args.task_id),
-             "trial_id": spec.get("trial_id", args.trial_id), "perturbation": "none"}
+             "trial_id": spec.get("trial_id", args.trial_id)}
+    if "perturbation" in spec:
+        reset["perturbation"] = spec["perturbation"]
     await ws.send(json.dumps({"action": "stop"}))
     await ws.send(json.dumps(reset))
     await wait_for(ws, lambda m: m.get("type") == "obs", 120)

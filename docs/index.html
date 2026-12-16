@@ -130,25 +130,6 @@
   details ul { margin: 8px 0 0; padding-left: 20px; }
   .take { margin-top: 20px; border-left: 3px solid var(--accent); padding: 4px 0 4px 16px; font-size: 16px; }
 
-  /* commands */
-  .cmds { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
-  .cmd { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; display: flex; gap: 14px; align-items: flex-start; }
-  .cmd .i { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 800; font-size: 13px; }
-  .cmd .s { font-size: 17px; font-weight: 700; }
-  .cmd .d { color: var(--muted); font-size: 14px; }
-
-  /* code */
-  pre { position: relative; background: #1d1c1a; color: #ecebe6; border-radius: 14px; padding: 20px 22px; overflow: auto; font: 13.5px/1.6 var(--mono); margin: 12px 0 0; }
-  pre .c { color: #8f8a80; }
-  .copy { position: absolute; top: 10px; right: 10px; background: #34322e; color: #d8d6cf; border: 0; border-radius: 8px; font: 12px var(--font); padding: 5px 10px; cursor: pointer; }
-  .steps3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 8px; }
-  .steps3 div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; font-size: 14.5px; color: var(--muted); }
-  .steps3 b { color: var(--text); display: block; font-size: 15px; margin-bottom: 2px; }
-
-  .road { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; margin-top: 20px; }
-  .ri { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; font-size: 15.5px; display: flex; align-items: center; gap: 12px; }
-  .ri .ck { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #d6d2ca; flex: none; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; }
-  .ri.done .ck { background: var(--ok); border-color: var(--ok); }
   footer { margin-top: 80px; border-top: 1px solid var(--line); padding: 28px 0 48px; color: var(--muted); font-size: 13.5px; }
   footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
 
@@ -156,7 +137,7 @@
     .hero h1 { font-size: 38px; }
     .stats { grid-template-columns: repeat(2, 1fr); }
     .stat:nth-child(3) { border-left: 0; }
-    .vgrid, .why, .cmds, .steps3 { grid-template-columns: 1fr; }
+    .vgrid, .why { grid-template-columns: 1fr; }
     .row, .axis { grid-template-columns: 130px 1fr; }
     nav a.l.hide { display: none; }
     .val .x { display: none; }
@@ -181,7 +162,7 @@
     <a class="btn p" href="https://github.com/Argo-RUA/RUA-JEV"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Code</a>
     <a class="btn" href="#videos"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Videos</a>
     <a class="btn" href="#speed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16M7 16V9m5 7V5m5 11v-4"/></svg>Speed comparison</a>
-    <span class="btn dis" title="Weights will be released on Hugging Face">🤗 Model (coming soon)</span>
+    <a class="btn" href="https://huggingface.co/Argo-RUA/OnePass-RUA-4B-Preview">🤗 Model</a>
   </div>
 
   <div class="stage">
@@ -193,12 +174,12 @@
     <div class="stat"><div class="n">75.5<small>ms</small></div><div class="k">per decision (H20, batch 1)</div></div>
     <div class="stat"><div class="n">0<small>tokens</small></div><div class="k">decoded per decision</div></div>
     <div class="stat"><div class="n">8.1<small>×</small></div><div class="k">faster than writing JSON (vLLM)</div></div>
-    <div class="stat"><div class="n">5.25<small>M</small></div><div class="k">parameters in the action head</div></div>
+    <div class="stat"><div class="n">5.2<small>M</small></div><div class="k">parameters in the action head</div></div>
   </div>
 </div></header>
 
 <section><div class="wrap">
-  <div class="tldr"><b>TL;DR.</b> Language-model robot agents usually <i>write</i> each action as text, token by token, and the arm waits. OnePass-RUA runs a single Qwen3.5-4B prefill over speech, receipts and two camera views, skips the 248K-word output layer, and decodes a whole action block, including a pixel-accurate pointer, with a 5.25M-parameter head. In the live recording, four spoken tasks were completed with 11 decisions of 79–117 ms each.</div>
+  <div class="tldr"><b>TL;DR.</b> Language-model robot agents usually <i>write</i> each action as text, token by token, and the arm waits. OnePass-RUA runs a single Qwen3.5-4B prefill over speech, receipts and two camera views, skips the 248K-word output layer, and decodes a whole action block, including a pixel-accurate pointer, with a 5.2M-parameter head. In the live recording, four spoken tasks were completed with 11 decisions of 79–117 ms each.</div>
 </div></section>
 
 <section id="videos"><div class="wrap">
@@ -232,7 +213,7 @@
   <table class="comp">
     <tr><th>Component</th><th>What it does</th><th style="text-align:right">Size</th></tr>
     <tr><td>Qwen3.5-4B + LoRA</td><td>One prefill: current agent + wrist views at 448 px (196 tokens each), 3 history steps at 224 px, command and receipt</td><td class="r">4B</td></tr>
-    <tr><td>Causal mini-head</td><td>LenHead picks L ∈ {1,…,4}; 2-layer causal Transformer (d = 384); 13 classifiers per slot</td><td class="r">4.34M</td></tr>
+    <tr><td>Causal mini-head</td><td>LenHead picks L ∈ {1,…,4}; 2-layer causal Transformer (d = 384); 13 classifiers per slot</td><td class="r">4.29M</td></tr>
     <tr><td>2D heatmap pointer</td><td>Slot query × image tokens → dual-view map, 392 patches × 64 sub-cells</td><td class="r">0.91M</td></tr>
     <tr><td>System-0</td><td>Unprojects the pixel with depth, checks reach / contact / stall, runs IK, writes a text receipt</td><td class="r">rule-based</td></tr>
   </table>
@@ -248,7 +229,7 @@
     <div class="rows" id="rows"></div>
     <div class="axis"><div></div><div class="ticks" id="ticks"></div></div>
   </div>
-  <p class="note">Fine-tuned baselines were trained on the same data to write the same action block as text. Zero-shot rows give the untuned model the two views, the command and the same 8 primitives, and ask for JSON; only their latency is compared. Benchmark script: <code>scripts/bench_base_llm_agent.py</code>.</p>
+  <p class="note">Fine-tuned baselines were trained on the same data to write the same action block as text. Zero-shot rows give the untuned model the two views, the command and the same 8 primitives, and ask for JSON; only their latency is compared. The zero-shot rows come from <code>scripts/bench_base_llm_agent.py</code>; the fine-tuned rows were measured with internal tooling that is not part of this release.</p>
 
   <h2 style="margin-top:56px">Speed in context</h2>
   <p class="lede">Latencies reported by each paper, on different hardware and with different outputs per call. Read them as orders of magnitude, not as a benchmark.</p>
@@ -326,12 +307,6 @@ function draw() {
     CTX.filter(keep).map((r) => `<tr class="${r[7] ? "ours" : ""}"><td class="fam">${r[0]}</td><td>${r[2] ? `<a href="${r[2]}">${r[1]}</a>` : r[1]}</td><td>${r[3]}</td><td class="r">${r[4]}</td><td>${r[5]}</td><td>${r[6]}</td></tr>`).join("");
 }
 draw();
-
-// ---- copy button ----
-document.querySelectorAll(".copy").forEach((b) => (b.onclick = () => {
-  const t = b.parentElement.innerText.replace(/^Copy\n?/, "").split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
-  navigator.clipboard.writeText(t).then(() => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1200); });
-}));
 </script>
 </body>
 </html>

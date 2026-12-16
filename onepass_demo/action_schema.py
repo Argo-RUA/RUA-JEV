@@ -1,19 +1,17 @@
 """
-OnePass-RUA Action Vocabulary, Discrete Codebooks & 3D Geometry Utilities.
+OnePass-RUA action vocabulary, discrete codebooks and 3D geometry utilities.
 
-Design notes:
-1. Compact 8-operation vocabulary WITHOUT `require_hold` as a policy action bit
-   (System-0 deterministically enforces hold verification whenever a close precedes
-   lift/transport slots, preventing reward hacking).
-2. View-equivariant horizontal offset basis via Gram-Schmidt projection of image
-   axes (+u_cam, -v_cam) onto the world horizontal plane (well-conditioned even
-   for downward-facing wrist cameras) + optional world-frame offset comparison.
-3. Foreground near-percentile depth filter (20-30th percentile after rejecting
-   background jumps in a 5x5 window) to protect thin rims / drawer handles from
-   median-filter background bleed.
-4. Patch (14x14) + within-patch 8x8 subcell quantization/dequantization matching
-   Qwen3.5-4B (448x448, patch_size=16, spatial_merge_size=2 -> 14x14 grid,
-   effective 112x112 subcell resolution = 4.0 px/subcell).
+Notes:
+1. 8 operations. There is no `require_hold` action bit: System-0 checks the grasp
+   itself whenever a close precedes lift/transport slots.
+2. Horizontal offsets use a view-equivariant basis: the image axes (+u_cam, -v_cam)
+   projected onto the world horizontal plane with Gram-Schmidt (also stable for the
+   downward-facing wrist camera). A world-frame offset option is also available.
+3. Depth at a pointed pixel uses a foreground near-percentile filter in a 5x5 window
+   (after rejecting background depth jumps) so thin rims and drawer handles are not
+   mixed with the background.
+4. Pointer cells: 14x14 patches x 8x8 subcells on a 448x448 image, matching Qwen3.5-4B
+   (patch_size=16, spatial_merge_size=2), i.e. a 112x112 grid at 4 px per subcell.
 """
 from __future__ import annotations
 
@@ -25,12 +23,12 @@ import numpy as np
 
 
 # ---------------------------------------------------------------------------
-# 1. Action Vocabulary & Discrete Codebooks
+# 1. Action vocabulary and discrete codebooks
 # ---------------------------------------------------------------------------
 OPERATIONS = (
     "MOVE_TO_ANCHOR",  # 0: visual pointer + 3D offset + orientation + path/contact
     "MOVE_DELTA",      # 1: relative local delta move along axis / tool frame
-    "GRIPPER",         # 2: open / close / target opening (NO policy require_hold!)
+    "GRIPPER",         # 2: open / close
     "LOOK_AT",         # 3: actively aim wrist camera toward pointed target
     "GUARDED_PUSH",    # 4: contact-compliant push/press from anchor along axis
     "ROTATE_WRIST",    # 5: wrist yaw/roll delta rotation
@@ -40,7 +38,7 @@ OPERATIONS = (
 OP_TO_ID = {op: idx for idx, op in enumerate(OPERATIONS)}
 
 # Discretized 3D offset codebooks (meters) relative to visible surface anchor p_surf
-# Horizontal offsets: +/- 12 cm with 1 cm granularity up to +/- 6 cm (covers 5 cm bowl radius exactly!)
+# Horizontal offsets: +/- 12 cm, with 1 cm steps up to +/- 6 cm
 DX_BINS_M = (-0.12, -0.09, -0.075, -0.06, -0.05, -0.04, -0.03, -0.02, -0.01, 0.0,
              0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.075, 0.09, 0.12)
 DY_BINS_M = DX_BINS_M
@@ -68,9 +66,9 @@ ORIENTATION_PRESETS = (
     ("tilt_left_30", (math.pi, math.radians(30), 0.0)),
     ("tilt_right_30", (math.pi, -math.radians(30), 0.0)),
 )
-# Suite-specific articulated-drawer override: on `libero_goal`, bin 11 (`tilt_front_30` in Spatial,
-# unused by all 10 top-down Spatial tasks) maps to an 80-deg horizontal front-grasp preset so
-# articulated drawer handles are grasped cleanly while keeping vocab size = 15 (100% checkpoint-compatible).
+# Suite-specific override: on `libero_goal`, bin 11 (`tilt_front_30`, unused by the top-down
+# Spatial tasks) maps to an 80-deg front-grasp preset for drawer handles. The vocabulary size
+# stays at 15.
 GOAL_ORIENTATION_OVERRIDES = {
     11: ("tilt_front_80", (math.pi - math.radians(80), 0.0, 0.0)),
 }
@@ -88,14 +86,8 @@ RETRACT_Z_BINS_M = (0.06, 0.10, 0.14, 0.18)
 ROTATE_DEG_BINS = (-90, -60, -45, -30, -15, 15, 30, 45, 60, 90)
 
 
-def quantize_to_bin(val: float, bins: Tuple[float, ...]) -> Tuple[int, float]:
-    arr = np.asarray(bins, dtype=np.float64)
-    idx = int(np.argmin(np.abs(arr - float(val))))
-    return idx, float(arr[idx])
-
-
 # ---------------------------------------------------------------------------
-# 2. Patch + 8x8 Subcell Pointer Quantization (Matches Qwen3.5-4B 448x448)
+# 2. Patch + 8x8 subcell pointer grid (Qwen3.5-4B at 448x448)
 # ---------------------------------------------------------------------------
 @dataclass
 class PointerGridSpec:
@@ -109,15 +101,6 @@ class PointerGridSpec:
         assert self.image_size % (self.patch_size * self.spatial_merge) == 0
         return self.image_size // (self.patch_size * self.spatial_merge)
 
-    def encode_pixel(self, u: float, v: float) -> Tuple[int, int, int, int]:
-        """Encode pixel (u=col, v=row) in [0, W) into (patch_r, patch_c, sub_r, sub_c)."""
-        g = self.grid_hw
-        s = self.subcells
-        total = g * s  # 14 * 8 = 112
-        uc = max(0, min(total - 1, int(math.floor(u * total / self.image_size))))
-        vc = max(0, min(total - 1, int(math.floor(v * total / self.image_size))))
-        return vc // s, uc // s, vc % s, uc % s
-
     def decode_pixel(self, patch_r: int, patch_c: int, sub_r: int, sub_c: int) -> Tuple[float, float]:
         """Decode (patch_r, patch_c, sub_r, sub_c) back to subcell-center pixel (u, v)."""
         g = self.grid_hw
@@ -129,7 +112,7 @@ class PointerGridSpec:
 
 
 # ---------------------------------------------------------------------------
-# 3. Camera Projection, Metric Depth Unprojection & View-Equivariant Basis
+# 3. Camera projection, metric depth unprojection and view-equivariant basis
 # ---------------------------------------------------------------------------
 @dataclass
 class CameraSnapshot:
@@ -141,7 +124,7 @@ class CameraSnapshot:
     cam_pos: np.ndarray      # (3,) world position
     cam_rot: np.ndarray      # (3, 3) camera-to-world rotation (OpenGL: +x right, +y up, -z forward)
     fovy_deg: float
-    seg_instance: Optional[np.ndarray] = None  # optional (for oracle Step 0 only!)
+    seg_instance: Optional[np.ndarray] = None  # instance segmentation, if the env renders it
 
     @property
     def focal_px(self) -> float:
@@ -171,7 +154,7 @@ class CameraSnapshot:
         """
         View-equivariant horizontal basis via Gram-Schmidt projection of image axes
         (+u_cam = cam_rot[:,0], -v_cam = -cam_rot[:,1]) onto the world horizontal plane (z=0).
-        Well-conditioned for BOTH angled agentview and vertically downward wrist cameras!
+        Stable for both the angled agentview and the downward-facing wrist camera.
         """
         u_world = self.cam_rot[:, 0].copy()  # image right in world
         u_world[2] = 0.0

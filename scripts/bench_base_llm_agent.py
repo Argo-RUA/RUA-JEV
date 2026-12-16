@@ -1,5 +1,5 @@
 """
-Latency of the *untuned* Qwen3.5-4B used as an LLM robot agent (zero-shot), H20, batch 1, vLLM.
+Latency of the *untuned* Qwen3.5-4B used as an LLM robot agent (zero-shot), single GPU, batch 1, vLLM.
 
 Same inputs as one OnePass decision (current agent + wrist view at 448 px + spoken instruction), and the
 model is asked to write the next action block as JSON using the same 8 primitives.
@@ -7,7 +7,9 @@ Modes:
   prefill_1tok  : 1 output token (lower bound: prefill only)
   no_think      : enable_thinking=False, natural EOS
   think         : default chat template (thinking on), natural EOS, capped at --think-max tokens
-Writes <out>/base_llm_agent_latency.json with per-sample latency, output tokens and texts.
+Inputs are the first frame + first instruction of each task in a scripts/record_promo.py footage directory
+(at most --max-samples tasks, in sorted order).
+Writes <out>/base_llm_agent_latency<tag>.json with per-sample latency, output tokens and texts.
 """
 import argparse
 import json
@@ -40,12 +42,14 @@ def main():
     ap.add_argument("--model", default="Qwen/Qwen3.5-4B")
     ap.add_argument("--footage", required=True, help="Directory written by scripts/record_promo.py (uses each task's first frame + instruction)")
     ap.add_argument("--out", default="bench_out")
-    ap.add_argument("--think-max", type=int, default=4096)
+    ap.add_argument("--think-max", type=int, default=32768, help="Token cap for the think mode")
+    ap.add_argument("--max-samples", type=int, default=10, help="Number of footage tasks to time")
     ap.add_argument("--modes", default="prefill_1tok,no_think,think")
     ap.add_argument("--tag", default="")
     ap.add_argument("--gpu-mem", type=float, default=0.80, help="vLLM gpu_memory_utilization")
     args = ap.parse_args()
 
+    import torch
     from transformers import AutoProcessor
     from vllm import LLM, SamplingParams
 
@@ -58,7 +62,9 @@ def main():
         ag = Image.open(d / "agent" / "000000.jpg").convert("RGB").resize((448, 448), Image.Resampling.BILINEAR)
         wr = Image.open(d / "wrist" / "000000.jpg").convert("RGB").resize((448, 448), Image.Resampling.BILINEAR)
         samples.append({"id": d.name, "instruction": meta["spec"]["turns"][0], "ag": ag, "wr": wr})
-    samples = samples[:10]
+    samples = samples[: args.max_samples]
+    if not samples:
+        raise SystemExit(f"no <task>/meta.json found under {args.footage}")
 
     proc = AutoProcessor.from_pretrained(args.model)
 
@@ -75,7 +81,7 @@ def main():
         "no_think": (False, SamplingParams(temperature=0.0, max_tokens=1024)),
         "think": (True, SamplingParams(temperature=0.0, max_tokens=args.think_max)),
     }
-    res = {"model": args.model, "gpu": "NVIDIA H20", "batch": 1, "engine": "vLLM (CUDA graphs)", "modes": {}}
+    res = {"model": args.model, "gpu": torch.cuda.get_device_name(0), "batch": 1, "engine": "vLLM (CUDA graphs)", "modes": {}}
     modes = {k: v for k, v in modes.items() if k in args.modes.split(",")}
     for name, (think, sp) in modes.items():
         for _ in range(2):  # warmup

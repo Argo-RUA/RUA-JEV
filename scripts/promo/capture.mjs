@@ -1,6 +1,6 @@
-// Render compose.html frame by frame through the Chrome DevTools Protocol and encode with ffmpeg.
+// Render a composer page (default grid_compose.html) frame by frame through the Chrome DevTools Protocol and encode with ffmpeg.
 // Usage:
-//   node capture.mjs --browser <chrome-or-edge.exe> --out promo.mp4 [--fps 30] [--from 0] [--to <sec>]
+//   node capture.mjs --browser <chrome-or-edge.exe> [--html <page.html>] --out promo.mp4 [--fps 30] [--from 0] [--to <sec>]
 //   node capture.mjs --browser <...> --stills 1.5,6,12 --still-dir ./stills      (preview frames only)
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -12,7 +12,7 @@ const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
 const here = path.dirname(fileURLToPath(import.meta.url));
 const browser = opt("--browser");
-const html = path.resolve(opt("--html", path.join(here, "compose.html")));
+const html = path.resolve(opt("--html", path.join(here, "grid_compose.html")));
 const fps = Number(opt("--fps", 30));
 const W = 1920, H = 1080, PORT = Number(opt("--port", 9333));
 if (!browser) throw new Error("--browser is required");

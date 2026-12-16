@@ -1,9 +1,9 @@
 """
-Standalone Real-Time Streaming LIBERO Simulator Worker.
+LIBERO simulator worker for the demo server, run in the simulator's own Python (3.10, robosuite 1.4).
 
-Streams live dual-view (`agentview` + `robot0_eye_in_hand`) JPEG frames during System-0 execution
-with <50 ms mid-motion cancellation over length-prefixed binary pipes (compatible across separate
-Python 3.10 simulator and Python 3.12 GPU environments).
+Talks to the server over two pipes with length-prefixed pickled frames (one command in, one reply out, plus
+`frame` events while a block executes). Streams agentview + wrist JPEGs during execution and checks a cancel
+file between physics steps so a stop or a new command interrupts the arm within one control step.
 """
 from __future__ import annotations
 
@@ -130,7 +130,14 @@ def _configure_env(sim_root: str, mujoco_gl: str = "osmesa") -> None:
 
 
 class StreamingDemoEnv:
-    def __init__(self, resp_fd: int, cancel_path: str, max_history: int = 3) -> None:
+    def __init__(
+        self,
+        resp_fd: int,
+        cancel_path: str,
+        display_size: int = 640,
+        display_wrist_size: int = 320,
+        max_history: int = 3,
+    ) -> None:
         self.resp_fd = resp_fd
         self.cancel_path = cancel_path
         self.max_history = max_history
@@ -139,10 +146,10 @@ class StreamingDemoEnv:
         self.history_wire: List[Tuple[Tuple[bytes, int, int], Tuple[bytes, int, int], str]] = []
         self.last_receipt_text: str = ""
         self.custom_instruction: Optional[str] = None
-        self.stream_size: int = 320
+        self.perturbation: str = "none"
         # Resolution of the frames sent to the web UI (model inputs stay at image_size).
-        self.display_size: int = int(os.environ.get("ONEPASS_DISPLAY_SIZE", "640"))
-        self.display_wrist_size: int = int(os.environ.get("ONEPASS_DISPLAY_WRIST_SIZE", "320"))
+        self.display_size = int(display_size)
+        self.display_wrist_size = int(display_wrist_size)
         # Last display frames (agent, wrist JPEG). Reused when the scene has not changed since they were
         # rendered, so switching commands does not pay for two extra CPU renders before planning.
         self.last_display: Optional[Tuple[bytes, bytes]] = None
@@ -162,14 +169,8 @@ class StreamingDemoEnv:
 
         out: Dict[str, List[Dict[str, Any]]] = {}
         for suite in ("libero_spatial", "libero_goal"):
-            try:
-                b = LiberoSystem0Env._get_benchmark(suite)
-                out[suite] = [
-                    {"task_id": i, "language": str(b.get_task(i).language)}
-                    for i in range(10)
-                ]
-            except Exception as exc:
-                out[suite] = [{"task_id": 0, "language": f"Error: {exc}"}]
+            b = LiberoSystem0Env._get_benchmark(suite)
+            out[suite] = [{"task_id": i, "language": str(b.get_task(i).language)} for i in range(10)]
         return out
 
     def _pack_obs(self, proprio: Dict[str, Any], scene_reused: bool = False, fresh_display: bool = True) -> Dict[str, Any]:
@@ -177,10 +178,9 @@ class StreamingDemoEnv:
         wr_rgb = self.env.snapshots["robot0_eye_in_hand"].rgb
         inst = self.custom_instruction if self.custom_instruction else str(self.env.instruction)
         if fresh_display or self.last_display is None:
-            try:
-                self.last_display = _render_live_pair(self.env.scene.sim, size=self.display_size, quality=88, wrist_size=self.display_wrist_size)
-            except Exception:
-                self.last_display = (_jpeg_bytes(ag_rgb, quality=84), _jpeg_bytes(wr_rgb, quality=84))
+            self.last_display = _render_live_pair(
+                self.env.scene.sim, size=self.display_size, quality=88, wrist_size=self.display_wrist_size
+            )
         ag_jpg, wr_jpg = self.last_display
         return {
             "instruction": inst,
@@ -205,11 +205,11 @@ class StreamingDemoEnv:
             "suite": str(self.env.suite),
             "task_id": int(self.env.task_id),
             "trial_id": int(self.env.trial_id),
-            "perturbation": str(self.env.perturbation),
+            "perturbation": self.perturbation,
         }
 
     def _fast_reuse_reset(self, trial_id: int, seed: int) -> bool:
-        from onepass_demo.system0_executor import _permissive_torch_load
+        from onepass_demo.system0_executor import MAX_STEP_N_BY_SUITE, _permissive_torch_load
 
         env = self.env
         if env is None or env.scene is None:
@@ -225,10 +225,8 @@ class StreamingDemoEnv:
         sim.data.qacc_warmstart[:] = 0.0
         sim.data.qfrc_applied[:] = 0.0
         sim.data.xfrc_applied[:] = 0.0
-        if getattr(env.scene, "robots", None):
-            robot = env.scene.robots[0]
-            if hasattr(robot, "gripper") and getattr(robot.gripper, "current_action", None) is not None:
-                robot.gripper.current_action = np.zeros_like(robot.gripper.current_action)
+        gripper = env.scene.env.robots[0].gripper
+        gripper.current_action = np.zeros_like(gripper.current_action)
         env.scene.seed(env.seed)
         env.scene.reset()
         env.scene.set_init_state(init_state)
@@ -237,7 +235,7 @@ class StreamingDemoEnv:
                 env.scene.step(env.STABILIZATION_ACTION)
         env.obs, _, _, _ = env.scene.step(env.STABILIZATION_ACTION)
         env.native_steps = 0
-        env.native_action_history = []
+        env.max_steps = MAX_STEP_N_BY_SUITE[env.suite]
         env.done = False
         env.success = False
         env._refresh_snapshots()
@@ -251,41 +249,35 @@ class StreamingDemoEnv:
         suite = str(spec.get("suite", "libero_spatial"))
         task_id = int(spec.get("task_id", 0))
         trial_id = int(spec.get("trial_id", 40))
+        # "goal_swap": reset, then swap the movable objects' positions (see apply_goal_object_swap)
         perturbation = str(spec.get("perturbation", "none"))
-        goal_swap = bool(perturbation == "goal_swap")
-        # For libero_spatial live swap without needing LIBERO-PRO XML rebuild:
-        # if sim_pro is mounted, `perturbation="swap"` uses LIBERO-PRO exact swap benchmark!
-        # Otherwise fallback cleanly to in-place XY swap of movable tabletop objects.
-        env_perturbation = "none" if goal_swap else perturbation
+        if perturbation not in ("none", "goal_swap"):
+            raise ValueError(f"Unknown perturbation: {perturbation!r} (expected 'none' or 'goal_swap')")
         image_size = int(spec.get("image_size", 448))
         seed = int(spec.get("seed", 7))
         self.custom_instruction = spec.get("custom_instruction") or None
 
-        new_key = (suite, task_id, env_perturbation, image_size)
+        new_key = (suite, task_id, image_size)
         reused = False
         if self.env is not None and self.scene_key == new_key:
             reused = self._fast_reuse_reset(trial_id=trial_id, seed=seed)
         else:
             if self.env is not None:
-                try:
-                    self.env.close()
-                except Exception:
-                    pass
+                self.env.close()
                 self.env = None
                 self.scene_key = None
             self.env = LiberoSystem0Env(
                 suite=suite,
                 task_id=task_id,
                 trial_id=trial_id,
-                perturbation=env_perturbation,
                 image_size=image_size,
                 seed=seed,
             )
             self.env.reset()
             self.scene_key = new_key
-            reused = False
 
-        if goal_swap:
+        self.perturbation = perturbation
+        if perturbation == "goal_swap":
             self.env.apply_goal_object_swap()
 
         self.history_wire = []
@@ -294,56 +286,14 @@ class StreamingDemoEnv:
         return self._pack_obs(proprio, scene_reused=reused)
 
     def swap_live_objects(self) -> Dict[str, Any]:
-        """In-place live XY swap of tabletop objects (works mid-episode too!)."""
+        """Swap the tabletop objects in place on the current scene (also mid-episode)."""
         from onepass_demo.data_utils import format_receipt_text
 
         if self.env is None or self.env.scene is None:
             raise RuntimeError("Environment not initialized")
-        if self.env.suite == "libero_goal":
-            swapped = self.env.apply_goal_object_swap()
-        else:
-            # Spatial live swap: swap plate_1 and ramekin/akita_black_bowl or swap bowls' XY!
-            sim = self.env.scene.sim
-            jnames = list(sim.model.joint_names)
-            movable = []
-            for jn in jnames:
-                if any(k in jn for k in ("plate_", "bowl_", "ramekin_", "cookie_box_", "wooden_cabinet")):
-                    if "cabinet" in jn:
-                        continue
-                    addr = sim.model.get_joint_qpos_addr(jn)
-                    if isinstance(addr, tuple) and (addr[1] - addr[0]) == 7:
-                        movable.append((jn, addr))
-            swapped = {}
-            # Prefer swapping plate_1 with akita_black_bowl_2 or ramekin_1 or akita_black_bowl_1
-            plate = [m for m in movable if "plate_" in m[0]]
-            others = [m for m in movable if "plate_" not in m[0]]
-            pairs = []
-            if plate and others:
-                # Pick the farthest movable object from plate_1 so the swap is visually dramatic!
-                p_xy = sim.data.qpos[plate[0][1][0] : plate[0][1][0] + 2].copy()
-                others.sort(
-                    key=lambda m: float(np.linalg.norm(sim.data.qpos[m[1][0] : m[1][0] + 2] - p_xy)),
-                    reverse=True,
-                )
-                pairs.append((plate[0], others[0]))
-                if len(others) >= 3:
-                    pairs.append((others[1], others[2]))
-            elif len(movable) >= 2:
-                pairs.append((movable[0], movable[1]))
-
-            for (j1, a1), (j2, a2) in pairs:
-                p1 = sim.data.qpos[a1[0] : a1[0] + 2].copy()
-                p2 = sim.data.qpos[a2[0] : a2[0] + 2].copy()
-                sim.data.qpos[a1[0] : a1[0] + 2] = p2
-                sim.data.qpos[a2[0] : a2[0] + 2] = p1
-                swapped[f"{j1}<->{j2}"] = [p1.tolist(), p2.tolist()]
-            sim.data.qvel[:] = 0.0
-            sim.forward()
-            with self.env._no_render():
-                for _ in range(self.env.STABILIZATION_STEP_N - 1):
-                    self.env.scene.step(self.env.STABILIZATION_ACTION)
-            self.env.obs, _, _, _ = self.env.scene.step(self.env.STABILIZATION_ACTION)
-            self.env._refresh_snapshots()
+        if self.env.suite != "libero_goal":
+            raise ValueError(f"Live object swap is only defined for libero_goal scenes, not {self.env.suite}")
+        swapped = self.env.apply_goal_object_swap()
 
         proprio = self.env.get_proprio()
         self.last_receipt_text = format_receipt_text("live_swap", 0, 0, [], proprio)
@@ -352,79 +302,26 @@ class StreamingDemoEnv:
         return obs
 
     def set_instruction(self, text: str) -> Dict[str, Any]:
-        """Start a fresh user voice command in-place on the CURRENT physical table state (NO scene reset!)."""
+        """Start a new command on the current table state, without resetting the scene."""
         from onepass_demo.data_utils import format_receipt_text
 
+        if self.env is None or self.env.scene is None:
+            raise RuntimeError("Environment not initialized")
         self.custom_instruction = text.strip() or None
-        # Clear previous command's history & completion flags so consecutive voice commands
-        # on the SAME table (e.g., "向前移动" -> "把红白盘子夹起来" -> "放到灶台上") never reset!
+        # Consecutive commands share the table, so drop the previous command's history and completion flags.
         self.history_wire = []
-        if self.env is not None:
-            self.env.done = False
-            self.env.success = False
-            # Keep generous continuous-session step budget AND prevent robosuite horizon crash
-            # (`ValueError: executing action in terminated episode` after 1000 cumulative steps!).
-            self.env.max_steps = max(int(self.env.max_steps), int(self.env.native_steps) + 400)
-            if self.env.scene is not None and hasattr(self.env.scene, "env"):
-                self.env.scene.env.done = False
-                self.env.scene.env.ignore_done = True
-                if hasattr(self.env.scene.env, "horizon"):
-                    self.env.scene.env.horizon = max(int(self.env.scene.env.horizon), int(getattr(self.env.scene.env, "timestep", 0)) + 2000)
+        self.env.done = False
+        self.env.success = False
+        # Give the new command at least 400 more native steps (restored to the suite budget on reset), and keep
+        # robosuite from ending the episode at its horizon ("executing action in terminated episode").
+        self.env.max_steps = max(int(self.env.max_steps), int(self.env.native_steps) + 400)
+        rs_env = self.env.scene.env
+        rs_env.done = False
+        rs_env.ignore_done = True
+        rs_env.horizon = max(int(rs_env.horizon), int(rs_env.timestep) + 2000)
         proprio = self.env.get_proprio()
         self.last_receipt_text = format_receipt_text("init", 0, 0, [], proprio)
         return self._pack_obs(proprio, scene_reused=True, fresh_display=False)
-
-    def get_world_state(self) -> Dict[str, Any]:
-        """Return 3D MuJoCo tabletop body/joint state for quantitative Demo evaluation (eval-only)."""
-        env = self.env
-        if env is None or env.scene is None:
-            raise RuntimeError("Environment not initialized")
-        sim = env.scene.sim
-        proprio = env.get_proprio()
-
-        def _bpos(name: str) -> Optional[List[float]]:
-            try:
-                return sim.data.body_xpos[sim.model.body_name2id(name)].astype(float).tolist()
-            except Exception:
-                return None
-
-        rack = None
-        try:
-            rack = sim.data.geom_xpos[sim.model.geom_name2id("wine_rack_1_g0")].astype(float).tolist()
-        except Exception:
-            pass
-
-        mid_q, top_q, bot_q, stove_q = 0.0, 0.0, 0.0, 0.0
-        for jn in sim.model.joint_names:
-            addr = sim.model.get_joint_qpos_addr(jn)
-            if isinstance(addr, (tuple, list)):
-                continue
-            idx = int(addr)
-            if jn == "wooden_cabinet_1_middle_level" or ("wooden_cabinet_1_middle" in jn):
-                mid_q = float(sim.data.qpos[idx])
-            elif jn == "wooden_cabinet_1_top_level" or ("wooden_cabinet_1_top" in jn):
-                top_q = float(sim.data.qpos[idx])
-            elif jn == "wooden_cabinet_1_bottom_level" or ("wooden_cabinet_1_bottom" in jn):
-                bot_q = float(sim.data.qpos[idx])
-            elif jn == "flat_stove_1_button" or ("stove" in jn and ("button" in jn or "knob" in jn)):
-                stove_q = float(sim.data.qpos[idx])
-
-        return {
-            "eef": [float(x) for x in proprio["eef_world"]],
-            "grip_cm": float(proprio["grip_cm"]),
-            "bowl": _bpos("akita_black_bowl_1_main"),
-            "plate": _bpos("plate_1_main"),
-            "wine": _bpos("wine_bottle_1_main"),
-            "cheese": _bpos("cream_cheese_1_main"),
-            "stove": _bpos("flat_stove_1_burner"),
-            "stove_btn": _bpos("flat_stove_1_button"),
-            "cabinet": _bpos("wooden_cabinet_1_base"),
-            "rack": rack,
-            "mid_q": mid_q,
-            "top_q": top_q,
-            "bot_q": bot_q,
-            "stove_q": stove_q,
-        }
 
     def execute_block_streaming(
         self,
@@ -435,10 +332,9 @@ class StreamingDemoEnv:
         stream_wrist_size: int = 0,
     ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         """
-        Execute an action block identically to `LiberoSystem0Env.execute_block`,
-        EXCEPT:
-          1. Streams live dual-view JPEG frames every `stream_every_n` native steps!
-          2. Checks `cancel_path` between every native physics step for <50ms STOP/re-direct!
+        Execute one action block slot by slot. A precheck rejection or a guard (empty grasp, stall, budget, done)
+        stops the block at that slot; the later slots are not executed. Sends a `frame` event every
+        `stream_every_n` native steps and checks the cancel file before every native step.
         """
         from onepass_demo.action_schema import SlotReceipt
         from onepass_demo.data_utils import format_receipt_text
@@ -448,7 +344,7 @@ class StreamingDemoEnv:
         if env is None or env.scene is None:
             raise RuntimeError("Environment not initialized")
 
-        # Update 224x224 history buffer identically to sim_pool
+        # history the model sees: 224x224 views + receipt of the previous blocks
         if self.max_history > 0 and env.snapshots:
             ag_224 = np.asarray(
                 Image.fromarray(env.snapshots["agentview"].rgb).resize(
@@ -554,7 +450,7 @@ class StreamingDemoEnv:
                 )
                 break
 
-            # Step MotionController manually step-by-step so we can stream live video & check cancel!
+            # Step the MotionController one native action at a time to stream frames and check the cancel file.
             mc = MotionController(env.scene, env.obs, mc_action)
             actions: List[List[float]] = []
             env_done = False
@@ -615,7 +511,6 @@ class StreamingDemoEnv:
 
             n_act = len(actions)
             env.native_steps += n_act
-            env.native_action_history.extend(actions)
             block_steps += n_act
             eef_pos, _, gap = MotionController._tool(env.obs)
             gap_cm = float(gap * 100.0)
@@ -768,10 +663,7 @@ class StreamingDemoEnv:
 
     def close(self) -> None:
         if self.env is not None:
-            try:
-                self.env.close()
-            except Exception:
-                pass
+            self.env.close()
             self.env = None
 
 
@@ -782,15 +674,20 @@ def main() -> None:
     parser.add_argument("--sim-root", type=str, default="")
     parser.add_argument("--mujoco-gl", type=str, default="osmesa")
     parser.add_argument("--cancel-path", type=str, required=True)
+    parser.add_argument("--display-size", type=int, default=640, help="size of the agentview frames sent to the UI")
+    parser.add_argument("--display-wrist-size", type=int, default=320, help="size of the wrist frames sent to the UI")
     args = parser.parse_args()
 
     _configure_env(args.sim_root, args.mujoco_gl)
-    try:
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-    except Exception:
-        pass
+    # Ctrl+C in the server's terminal reaches this process too; the server closes it over the pipe instead.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
 
-    worker = StreamingDemoEnv(resp_fd=args.resp_fd, cancel_path=args.cancel_path)
+    worker = StreamingDemoEnv(
+        resp_fd=args.resp_fd,
+        cancel_path=args.cancel_path,
+        display_size=args.display_size,
+        display_wrist_size=args.display_wrist_size,
+    )
     _send_frame(args.resp_fd, {"ok": True, "ready": True, "pid": os.getpid()})
 
     while True:
@@ -811,9 +708,6 @@ def main() -> None:
             elif cmd == "set_instruction":
                 obs = worker.set_instruction(str(msg.get("text", "")))
                 _send_frame(args.resp_fd, {"ok": True, "obs": obs})
-            elif cmd == "get_world_state":
-                ws = worker.get_world_state()
-                _send_frame(args.resp_fd, {"ok": True, "world": ws})
             elif cmd == "step_block":
                 obs, res = worker.execute_block_streaming(
                     msg["slots"],

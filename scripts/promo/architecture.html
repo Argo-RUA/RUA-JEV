@@ -117,7 +117,7 @@
 
 <!-- head -->
 <div class="box key" style="left:690px; top:420px; width:336px; height:176px; padding:12px 14px;">
-  <div class="t">Causal mini-head <span class="chip k">4.34M</span></div>
+  <div class="t">Causal mini-head <span class="chip k">4.29M</span></div>
   <div class="d" style="color:var(--text); margin-top:6px">LenHead → L ∈ {1, 2, 3, 4} slots</div>
   <div class="d">2-layer causal Transformer, d = 384</div>
   <div class="d">each slot: 13 small classifiers</div>
@@ -188,7 +188,7 @@
 <div class="why" style="left:574px;"><div class="n">02</div><div class="h">No 248K-vocabulary projection</div>
   <div class="p">Actions come from hidden states, so the 2560 × 248K lm_head is never run. Coordinates come from a heatmap, not digits written as text.</div></div>
 <div class="why" style="left:1092px;"><div class="n">03</div><div class="h">The sequential part is tiny</div>
-  <div class="p">Up to 4 action slots are still decoded in order, but by a 5.25M head (0.12% of the backbone) that takes 8.7 ms in total.</div></div>
+  <div class="p">Up to 4 action slots are still decoded in order, but by a 5.2M head (0.12% of the backbone) that takes 8.7 ms in total.</div></div>
 
 <div class="foot">Latency: median of one decision on a single NVIDIA H20, batch 1, merged LoRA, idle GPU. (a) uses vLLM with CUDA graphs; (b) uses plain HF eager, so the gap is not from a faster serving stack. Prefill share is derived as 75.5 − 8.7 ms.</div>
 

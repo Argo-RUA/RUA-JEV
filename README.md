@@ -14,7 +14,7 @@
 
 </div>
 
-**RUA-JEV** releases **`OnePass-RUA-4B-Preview`**, a voice-controlled robot-arm policy on Qwen3.5-4B, together with a real-time web demo. Instead of writing its action as text, the model runs **one prefill**, skips the output layer, and reads a block of up to 4 actions plus a pixel pointer from the hidden states with a 5.25M-parameter head. One decision takes **~75 ms** on a single H20.
+**RUA-JEV** releases **`OnePass-RUA-4B-Preview`**, a voice-controlled robot-arm policy on Qwen3.5-4B, together with a real-time web demo. Instead of writing its action as text, the model runs **one prefill**, skips the output layer, and reads a block of up to 4 actions plus a pixel pointer from the hidden states with a 5.2M-parameter head. One decision takes **~75 ms** on a single H20.
 
 ## Why it is fast
 
@@ -44,8 +44,7 @@ python3.10 -m venv .venv-sim && .venv-sim/bin/pip install -r requirements-sim.tx
 source .venv-demo/bin/activate
 
 python -m onepass_demo.server --port 8765 \
-  --base-model Qwen/Qwen3.5-4B \
-  --ckpt-path checkpoints/onepass_rua_4b_preview.pt \
+  --model Argo-RUA/OnePass-RUA-4B-Preview \
   --whisper-model openai/whisper-small \
   --sim-python .venv-sim/bin/python
 ```
@@ -60,17 +59,17 @@ Open http://127.0.0.1:8765 in Chrome or Edge, click **开启实时语音**, and 
 <br/>
 
 - The server runs on **Linux** (WSL2 on Windows). The model and the simulator use separate virtual environments and talk over pipes (`--sim-python`). For LIBERO: `git clone https://github.com/Lifelong-Robot-Learning/LIBERO.git && pip install -e LIBERO` in the Python 3.10 environment.
-- The checkpoint (`onepass_rua_4b_preview.pt`, ~137 MB, LoRA + head) will be released soon; put it in `checkpoints/`. Qwen3.5-4B and Whisper-small load from the Hugging Face Hub or a local path.
+- Weights: [`Argo-RUA/OnePass-RUA-4B-Preview`](https://huggingface.co/Argo-RUA/OnePass-RUA-4B-Preview) (9.1 GB: Qwen3.5-4B with the LoRA merged in, plus `onepass_heads.pt`). `--model` takes the Hub id or a local copy (`hf download Argo-RUA/OnePass-RUA-4B-Preview --local-dir <dir>`). Whisper-small is downloaded separately.
 - On a remote GPU server, use `ssh -N -L 8765:127.0.0.1:8765 <server>`; browsers only allow the microphone on `localhost` or HTTPS. Stream size: `--stream-size`, `--stream-wrist-size`, `--stream-quality`.
-- One decision without the simulator: `python scripts/infer_once.py --base-model Qwen/Qwen3.5-4B --ckpt-path checkpoints/onepass_rua_4b_preview.pt --agent-img a.jpg --wrist-img w.jpg --instruction "把奶油奶酪放进碗里"`
-- Videos and figures are rebuilt with the tools in `scripts/promo/` (headless-browser composers and the live-demo recorder).
+- One decision without the simulator: `python scripts/infer_once.py --agent-img a.jpg --wrist-img w.jpg --instruction "把奶油奶酪放进碗里"`
+- `scripts/promo/` has the recorders and headless-browser composers used for the videos (`record_ws.py` with `tasks.example.json`, then `grid_compose.html` / `race_compose.html` via `capture.mjs`).
 
 </details>
 
 ## Roadmap
 
 - [x] Code and real-time web demo
-- [ ] Model weights on Hugging Face
+- [x] Model weights on Hugging Face
 - [ ] Technical report
 - [ ] Training code and data generation pipeline
 - [ ] More scenes and a broader evaluation

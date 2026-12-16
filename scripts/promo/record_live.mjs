@@ -3,7 +3,7 @@
 // (getUserMedia is replaced by a stream that plays the WAV), so VAD, ASR, planning and execution
 // all run for real. Writes <out>/frames/<epoch_ms>.jpg and <out>/events.json.
 //
-// node record_live.mjs --browser <msedge.exe> --url http://127.0.0.1:18766/ --script script.json --out <dir>
+// node record_live.mjs --browser <msedge.exe> --url http://127.0.0.1:8765/ --script script.json --out <dir>
 // script.json: [{"reset": true}, {"say": "path/to/01.wav", "text": "向左移一点"}, {"wait": 1500}, ...]
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -12,7 +12,7 @@ import path from "node:path";
 
 const argv = process.argv.slice(2);
 const opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
-const browser = opt("--browser"), url = opt("--url", "http://127.0.0.1:18766/");
+const browser = opt("--browser"), url = opt("--url", "http://127.0.0.1:8765/");
 const steps = JSON.parse(fs.readFileSync(opt("--script"), "utf8"));
 const out = path.resolve(opt("--out", "live_rec"));
 const W = Number(opt("--width", 1920)), H = Number(opt("--height", 1080)), PORT = Number(opt("--port", 9334));
@@ -78,16 +78,14 @@ const SHIM = `(() => {
   function Hooked(...a) {
     const w = new Orig(...a);
     w.addEventListener("message", (e) => {
-      try {
-        const m = JSON.parse(e.data);
-        if (m.type === "frame") return;
-        const r = { t: performance.now(), type: m.type };
-        if (m.type === "plan") { r.vlm_ms = m.vlm_ms; r.slots = m.slots; }
-        if (m.type === "asr_result") { r.text = m.text; r.asr_ms = m.asr_ms; }
-        if (m.type === "run_state") r.running = m.running;
-        if (m.type === "status" || m.type === "obs") r.status = m.status;
-        window.__ev.push(r);
-      } catch {}
+      const m = JSON.parse(e.data);  // the demo server only sends JSON text messages
+      if (m.type === "frame") return;
+      const r = { t: performance.now(), type: m.type };
+      if (m.type === "plan") { r.vlm_ms = m.vlm_ms; r.slots = m.slots; }
+      if (m.type === "asr_result") { r.text = m.text; r.asr_ms = m.asr_ms; }
+      if (m.type === "run_state") r.running = m.running;
+      if (m.type === "status" || m.type === "obs") r.status = m.status;
+      window.__ev.push(r);
     });
     return w;
   }

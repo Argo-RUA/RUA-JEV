@@ -1,5 +1,5 @@
 # Copied from PEAR (https://github.com/mit-han-lab/pear), pear/envs/libero/controller.py, Apache-2.0.
-# Copyright contributors to the PEAR project. Unmodified except this header.
+# Copyright contributors to the PEAR project. Unmodified except this header and one trimmed comment.
 from __future__ import annotations
 
 import math
@@ -7,8 +7,7 @@ from typing import Any
 
 import numpy as np
 
-# robosuite is imported inside the methods: it exists only in the simulator's Python (the verl side imports this
-# module through env.py, its env class's SCHEMA)
+# robosuite is imported inside the methods: it exists only in the simulator's Python
 
 
 class MotionController:

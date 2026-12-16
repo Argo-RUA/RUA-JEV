@@ -4,16 +4,25 @@ Record raw promo footage for RUA-JEV (OnePass-RUA-4B-Preview).
 For every task this saves, without any overlay or layout:
   <out>/<task_id>/agent/NNNNNN.jpg, wrist/NNNNNN.jpg   streamed simulator frames
   <out>/<task_id>/heat/callK_slotI{.npy,_agent.png,_wrist.png}  pointer heatmap: raw (2,112,112) probs + rendered overlays
-  <out>/<task_id>/meta.json                              timeline: turns, plans (real measured latency, slots), outcome
+  <out>/<task_id>/meta.json                              timeline: turns, plans (measured latency, slots), outcome
 
-Layout / typography is done afterwards by the promo composer, so the design can be iterated without a GPU.
+Layout / typography is done afterwards (scripts/promo/build_manifest.mjs + architecture.html), so the design can
+be iterated without a GPU. The same footage directory is the input of scripts/bench_base_llm_agent.py.
+
+The simulator runs in a separate interpreter (onepass_demo/sim_worker.py, talking over inherited pipes), so this
+script needs a POSIX host.
 """
 from __future__ import annotations
 
 import argparse
 import io
 import json
+import os
+import pickle
+import struct
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Dict, List
@@ -25,18 +34,16 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
 
 from onepass_demo.inference_utils import build_batched_obs_inputs, heatmap_to_rgba, slot_summary, slot_to_wire  # noqa: E402
-from onepass_demo.model_onepass import decode_action_block  # noqa: E402
-from render_showcase_grid import VideoSimClient, _decode_rgb_wire, load_model, warmup_model  # noqa: E402
+from onepass_demo.model_onepass import decode_action_block, load_onepass_policy  # noqa: E402
 
 PROMO_TASKS: List[Dict[str, Any]] = [
-    # Hero candidates (multi-turn voice interaction on one table).
+    # Multi-turn voice interaction on one table.
     {"id": "hero_bowl_plate", "turns": ["把黑碗放到红色盘子上"], "task_id": 8},
     {"id": "hero_chain_bottle", "turns": ["把瓶子夹起来", "放到柜子上面"], "task_id": 2},
     {"id": "hero_micro_then_task", "turns": ["向左移一点", "向上抬高", "把奶油奶酪放进碗里"], "task_id": 6},
-    # Grid tasks.
+    # Single-instruction tasks.
     {"id": "g_wine_cab", "turns": ["把瓶子放到柜子上面"], "task_id": 2},
     {"id": "g_cheese_bowl", "turns": ["把奶油奶酪放进碗里"], "task_id": 6},
     {"id": "g_wine_rack", "turns": ["把瓶子放到酒架上"], "task_id": 9},
@@ -46,20 +53,133 @@ PROMO_TASKS: List[Dict[str, Any]] = [
     {"id": "g_wine_plate", "turns": ["把红酒瓶放到红色盘子上"], "task_id": 8},
     {"id": "g_live_swap", "turns": ["把碗放到灶台上"], "task_id": 1, "perturbation": "goal_swap"},
     {"id": "g_plate_stove", "turns": ["把红色盘子放到灶台上"], "task_id": 8},
-    # Multi-stage (only expected to work with the compositional checkpoint).
+    # Multi-stage instructions in one sentence.
     {"id": "m_nesting", "turns": ["把奶油奶酪放进黑碗里，再把黑碗放到红色盘子上"], "task_id": 8, "max_calls": 12},
     {"id": "m_cook", "turns": ["把黑碗放到灶台上并打开灶台开关"], "task_id": 1, "max_calls": 10},
     {"id": "m_drawer_hide", "turns": ["打开最上层抽屉把蓝色盒子放进去并关上"], "task_id": 3, "max_calls": 14},
 ]
+
+# ---------------------------------------------------------------------------------------------------------------
+# Simulator worker client (length-prefixed pickle frames over two pipes, same protocol as onepass_demo/server.py)
+# ---------------------------------------------------------------------------------------------------------------
+_PICKLE_PROTOCOL = 4
+_HEADER_STRUCT = struct.Struct("<Q")
+
+
+def _send_frame(fd: int, obj: Any) -> None:
+    payload = pickle.dumps(obj, protocol=_PICKLE_PROTOCOL)
+    view = memoryview(_HEADER_STRUCT.pack(len(payload)) + payload)
+    sent = 0
+    while sent < len(view):
+        n = os.write(fd, view[sent:])
+        if n <= 0:
+            raise BrokenPipeError("Pipe closed")
+        sent += n
+
+
+def _recv_exact(fd: int, nbytes: int) -> bytes:
+    chunks = []
+    rem = nbytes
+    while rem > 0:
+        c = os.read(fd, rem)
+        if not c:
+            raise EOFError("Pipe EOF")
+        chunks.append(c)
+        rem -= len(c)
+    return b"".join(chunks)
+
+
+def _recv_frame(fd: int) -> Any:
+    (length,) = _HEADER_STRUCT.unpack(_recv_exact(fd, _HEADER_STRUCT.size))
+    return pickle.loads(_recv_exact(fd, length))
+
+
+def _decode_rgb_wire(w) -> Image.Image:
+    raw, h, wd = w
+    return Image.fromarray(np.frombuffer(raw, dtype=np.uint8).reshape((int(h), int(wd), 3)))
+
+
+class VideoSimClient:
+    def __init__(self, sim_python: str, sim_root: str) -> None:
+        cmd_r, cmd_w = os.pipe()
+        resp_r, resp_w = os.pipe()
+        self.cancel_path = os.path.join(tempfile.gettempdir(), f"vid_cancel_{os.getpid()}.flag")
+        self.proc = subprocess.Popen(
+            [
+                sim_python, str(ROOT / "onepass_demo" / "sim_worker.py"),
+                "--cmd-fd", str(cmd_r),
+                "--resp-fd", str(resp_w),
+                "--sim-root", sim_root,
+                "--mujoco-gl", "osmesa",
+                "--cancel-path", self.cancel_path,
+            ],
+            pass_fds=(cmd_r, resp_w),
+            stdout=subprocess.DEVNULL,
+            stderr=sys.stderr,
+        )
+        os.close(cmd_r)
+        os.close(resp_w)
+        self.cmd_w = cmd_w
+        self.resp_r = resp_r
+        hello = _recv_frame(self.resp_r)
+        if not hello.get("ready"):
+            raise RuntimeError(f"Sim worker failed: {hello}")
+
+    def call(self, payload: Dict[str, Any], on_frame=None) -> Dict[str, Any]:
+        _send_frame(self.cmd_w, payload)
+        while True:
+            msg = _recv_frame(self.resp_r)
+            if isinstance(msg, dict) and msg.get("event") == "frame":
+                if on_frame is not None:
+                    on_frame(msg)
+                continue
+            if not msg.get("ok"):
+                raise RuntimeError(f"Sim error: {msg.get('error')}")
+            return msg
+
+    def close(self) -> None:
+        try:
+            _send_frame(self.cmd_w, {"cmd": "close"})
+        except OSError:  # worker already gone
+            pass
+        os.close(self.cmd_w)
+        os.close(self.resp_r)
+        try:
+            self.proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Policy
+# ---------------------------------------------------------------------------------------------------------------
+@torch.no_grad()
+def warmup_model(model, processor, device: torch.device) -> None:
+    """Two CUDA warmup passes so the first recorded clip reflects steady-state latency."""
+    dummy_img = Image.new("RGB", (448, 448), (128, 128, 128))
+    obs_item = {
+        "instruction": "warmup",
+        "receipt_text": "initial observation",
+        "agent_rgb": dummy_img,
+        "wrist_rgb": dummy_img,
+        "history_pairs": [],
+    }
+    prompt_in = build_batched_obs_inputs(processor, [obs_item], device=device)
+    for _ in range(2):
+        h_ctx, v_agent, v_wrist = model.extract_vlm_features(prompt_in)
+        model.mini_head.predict_autoregressive(
+            h_ctx=h_ctx, v_agent=v_agent, v_wrist=v_wrist,
+            pointer_head=model.pointer_head, deterministic=True, temperature=1.0,
+        )
+    torch.cuda.synchronize(device)
+    print("[promo] CUDA warmup complete.", flush=True)
 
 
 @torch.no_grad()
 def pointer_heatmaps(model, h_ctx, v_agent, v_wrist, out, slots) -> Dict[int, np.ndarray]:
     """(2, 112, 112) pointer probabilities for every slot that points at the image."""
     res: Dict[int, np.ndarray] = {}
-    if not hasattr(model.pointer_head, "compute_dense_heatmap"):
-        return res
-    ctx_d, _, _ = model.mini_head.encode_context(h_ctx)
+    ctx_d = model.mini_head.encode_context(h_ctx)[0]
     vis_cache = model.pointer_head.encode_views(v_agent, v_wrist)
     h_slots = model.mini_head.decode_slot_states_teacher_forced(ctx_d, out["fields"][:, : len(slots), :], vis_cache["feats"])
     for i, s in enumerate(slots):
@@ -118,7 +238,7 @@ def record_task(sim, model, processor, device, spec, out_dir: Path, size: int, e
             h_ctx, v_agent, v_wrist = model.extract_vlm_features(prompt_in)
             out = model.mini_head.predict_autoregressive(
                 h_ctx=h_ctx, v_agent=v_agent, v_wrist=v_wrist,
-                pointer_head=model.pointer_head, deterministic=True, temperature=0.0,
+                pointer_head=model.pointer_head, deterministic=True, temperature=1.0,
             )
             torch.cuda.synchronize(device)
             vlm_ms = (time.perf_counter() - t0) * 1000.0
@@ -162,10 +282,9 @@ def record_task(sim, model, processor, device, spec, out_dir: Path, size: int, e
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Record raw promo footage (frames + real latencies + heatmaps).")
-    ap.add_argument("--base-model", default="Qwen/Qwen3.5-4B")
-    ap.add_argument("--ckpt-path", required=True)
-    ap.add_argument("--sim-python", required=True)
+    ap = argparse.ArgumentParser(description="Record raw promo footage (frames + measured latencies + heatmaps).")
+    ap.add_argument("--model", default="Argo-RUA/OnePass-RUA-4B-Preview", help="Local model directory or Hugging Face Hub id")
+    ap.add_argument("--sim-python", required=True, help="Python interpreter of the LIBERO simulator environment")
     ap.add_argument("--sim-root", default="")
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="", help="Comma-separated task ids to record (default: all)")
@@ -175,7 +294,7 @@ def main() -> None:
     args = ap.parse_args()
 
     device = torch.device("cuda:0")
-    model, processor = load_model(args.base_model, args.ckpt_path, device)
+    model, processor = load_onepass_policy(args.model, device)
     warmup_model(model, processor, device)
     sim = VideoSimClient(args.sim_python, args.sim_root)
     out = Path(args.out)
