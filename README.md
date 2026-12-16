@@ -5,6 +5,7 @@
 **Talk to a robot arm. It decides in one forward pass, with zero decoded tokens.**
 
 [![Project Page](https://img.shields.io/badge/Project_Page-argo--rua.github.io-2457d6.svg)](https://argo-rua.github.io/RUA-JEV/)
+[![Model](https://img.shields.io/badge/🤗_Model-OnePass--RUA--4B--Preview-ffd21e.svg)](https://huggingface.co/Argo-RUA/OnePass-RUA-4B-Preview)
 [![License](https://img.shields.io/badge/License-Apache_2.0-6f6b63.svg)](LICENSE)
 [![Decision](https://img.shields.io/badge/One_decision-75_ms_·_0_tokens-1f8a4c.svg)](#speed)
 
