@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="assets/rua_jev_teaser.png" alt="OnePass-RUA: speak once, and the arm decides its next block of actions in one forward pass" width="100%"/>
-
 # RUA-JEV
 
 **Talk to a robot arm. It decides in one forward pass, with zero decoded tokens.**
@@ -10,15 +8,24 @@
 [![Model](https://img.shields.io/badge/Model-OnePass--RUA--4B--Preview-1a1917.svg)](#quick-start)
 [![Decision](https://img.shields.io/badge/One_decision-75_ms_·_0_tokens-1f8a4c.svg)](#speed)
 
-[**Project page**](docs/index.html) · [**Live demo**](assets/rua_jev_live.mp4) · [**Six tasks**](assets/rua_jev_grid.mp4) · [**Side by side**](assets/rua_jev_race.mp4) · [**Promo**](assets/rua_jev_promo.mp4)
+[**Project page**](docs/index.html) · [**Live demo**](assets/rua_jev_live.mp4) · [**Six tasks**](assets/rua_jev_grid.mp4) · [**Side by side**](assets/rua_jev_race.mp4)
+
+<a href="assets/rua_jev_live.mp4"><img src="assets/preview_live.gif" alt="Live browser recording: a spoken command, Whisper, one forward pass, and the arm starts moving" width="100%"/></a>
+
+<sub>Live recording of the web demo in this repo (no audio). Click for the full 41 s video with four spoken tasks.</sub>
 
 </div>
 
 **RUA-JEV** releases **`OnePass-RUA-4B-Preview`**, a voice-controlled robot-arm policy on Qwen3.5-4B, together with a real-time web demo. Instead of writing its action as text, the model runs **one prefill**, skips the output layer, and reads a block of up to 4 actions plus a pixel pointer from the hidden states with a 5.25M-parameter head. One decision takes **~75 ms** on a single H20.
 
-<div align="center">
-<a href="assets/rua_jev_promo.mp4"><img src="assets/rua_jev_demo.gif" alt="Spoken commands executed one forward pass at a time" width="100%"/></a>
-</div>
+<table>
+<tr>
+<td width="50%" align="center"><a href="assets/rua_jev_grid.mp4"><img src="assets/preview_grid.gif" alt="Six tasks running together, each decision labeled with its measured latency" width="100%"/></a><br/><sub><b>Six tasks, real time.</b> Every decision shows its measured latency and the target the model pointed at.</sub></td>
+<td width="50%" align="center"><a href="assets/rua_jev_race.mp4"><img src="assets/preview_race.gif" alt="Same trajectory: OnePass versus the same model writing JSON token by token" width="100%"/></a><br/><sub><b>Side by side.</b> Right: each decision waits the measured 609 ms of the same model writing JSON.</sub></td>
+</tr>
+</table>
+
+<sub>Animated previews; click one to open the full video. If an animation is paused, GitHub shows a play button on it.</sub>
 
 ## Why it is fast
 
