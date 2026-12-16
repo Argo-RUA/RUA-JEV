@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="assets/rua_jev_banner.png" alt="RUA-JEV: talk to a robot arm, it decides in one forward pass" width="100%"/>
+# RUA-JEV
 
-<a href="https://argo-rua.github.io/RUA-JEV/"><img src="https://img.shields.io/badge/Project_Page-2457d6?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Project page"/></a>
-<a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-6f6b63?style=for-the-badge" alt="License"/></a>
-<a href="#speed"><img src="https://img.shields.io/badge/One_decision-75_ms_·_0_tokens-1f8a4c?style=for-the-badge" alt="75 ms, 0 tokens"/></a>
+**Talk to a robot arm. It decides in one forward pass, with zero decoded tokens.**
 
-<br/><br/>
+[![Project Page](https://img.shields.io/badge/Project_Page-argo--rua.github.io-2457d6.svg)](https://argo-rua.github.io/RUA-JEV/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-6f6b63.svg)](LICENSE)
+[![Decision](https://img.shields.io/badge/One_decision-75_ms_·_0_tokens-1f8a4c.svg)](#speed)
 
 <a href="https://argo-rua.github.io/RUA-JEV/"><img src="assets/preview_grid.webp" alt="Six tasks running together in real time, each decision labeled with its measured latency" width="100%"/></a>
 
@@ -18,7 +18,7 @@
 
 ## Why it is fast
 
-<img src="assets/rua_jev_arch.webp" alt="Animated: the same Qwen3.5-4B writing 133 tokens one at a time (609 ms) versus OnePass reading 4 actions from one forward pass (75.5 ms)" width="100%"/>
+<img src="assets/rua_jev_architecture.png" alt="Text-action baseline versus OnePass-RUA" width="100%"/>
 
 ## Speed
 
