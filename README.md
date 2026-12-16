@@ -78,7 +78,6 @@ This is a preview release. With the compute we have, it has been trained and che
 - **One scene.** Trained and tested only on the LIBERO-Goal tabletop scene in simulation (one kitchen table, one Franka Panda arm). It is not a general-purpose manipulation model.
 - **No large-scale evaluation yet.** The runs shown here are demonstrations. We have not yet evaluated it across many scenes, robots or task suites.
 - **Simulation only.** It has not been tested on a real robot. Real deployment would also need camera calibration and hardware safety limits.
-- **Speech recognition.** Whisper-small sometimes mishears object names (for example 瓶子 or 灶台), which can send the arm to the wrong object.
 
 ## License
 
