@@ -8,24 +8,15 @@
 [![Model](https://img.shields.io/badge/Model-OnePass--RUA--4B--Preview-1a1917.svg)](#quick-start)
 [![Decision](https://img.shields.io/badge/One_decision-75_ms_·_0_tokens-1f8a4c.svg)](#speed)
 
-[**Project page**](docs/index.html) · [**Live demo**](assets/rua_jev_live.mp4) · [**Six tasks**](assets/rua_jev_grid.mp4) · [**Side by side**](assets/rua_jev_race.mp4)
+### [🌐 Project page](https://argo-rua.github.io/RUA-JEV/)
 
-<a href="assets/rua_jev_live.mp4"><img src="assets/preview_live.gif" alt="Live browser recording: a spoken command, Whisper, one forward pass, and the arm starts moving" width="100%"/></a>
+<a href="https://argo-rua.github.io/RUA-JEV/"><img src="assets/preview_grid.webp" alt="Six tasks running together in real time, each decision labeled with its measured latency" width="100%"/></a>
 
-<sub>Live recording of the web demo in this repo (no audio). Click for the full 41 s video with four spoken tasks.</sub>
+<sub><b>Six tasks, real time.</b> Every decision shows its measured latency and the target the model pointed at. Live voice demo, side-by-side comparison and full videos: <a href="https://argo-rua.github.io/RUA-JEV/"><b>project page</b></a>.</sub>
 
 </div>
 
 **RUA-JEV** releases **`OnePass-RUA-4B-Preview`**, a voice-controlled robot-arm policy on Qwen3.5-4B, together with a real-time web demo. Instead of writing its action as text, the model runs **one prefill**, skips the output layer, and reads a block of up to 4 actions plus a pixel pointer from the hidden states with a 5.25M-parameter head. One decision takes **~75 ms** on a single H20.
-
-<table>
-<tr>
-<td width="50%" align="center"><a href="assets/rua_jev_grid.mp4"><img src="assets/preview_grid.gif" alt="Six tasks running together, each decision labeled with its measured latency" width="100%"/></a><br/><sub><b>Six tasks, real time.</b> Every decision shows its measured latency and the target the model pointed at.</sub></td>
-<td width="50%" align="center"><a href="assets/rua_jev_race.mp4"><img src="assets/preview_race.gif" alt="Same trajectory: OnePass versus the same model writing JSON token by token" width="100%"/></a><br/><sub><b>Side by side.</b> Right: each decision waits the measured 609 ms of the same model writing JSON.</sub></td>
-</tr>
-</table>
-
-<sub>Animated previews; click one to open the full video. If an animation is paused, GitHub shows a play button on it.</sub>
 
 ## Why it is fast
 
@@ -42,7 +33,7 @@ Qwen3.5-4B, one NVIDIA H20, batch 1, time per decision:
 | Untuned zero-shot agent, thinking off (vLLM) | ~268 tokens | 1.12 s |
 | Untuned zero-shot agent, thinking on (vLLM) | 6k to over 32k tokens | > 140 s (median) |
 
-With thinking on, 4 of 10 scenes finished (24–45 s) and 6 hit the 32,768-token cap after about 142 s. A comparison with VLAs, world-action models and LLM agents is on the [project page](docs/index.html#speed).
+With thinking on, 4 of 10 scenes finished (24–45 s) and 6 hit the 32,768-token cap after about 142 s. A comparison with VLAs, world-action models and LLM agents is on the [project page](https://argo-rua.github.io/RUA-JEV/#speed).
 
 ## Quick start
 
