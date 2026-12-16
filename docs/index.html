@@ -166,7 +166,6 @@
   <a class="l hide" href="#videos">Videos</a>
   <a class="l hide" href="#method">Method</a>
   <a class="l" href="#speed">Speed</a>
-  <a class="l hide" href="#try">Try it</a>
   <a class="l" href="https://github.com/Argo-RUA/RUA-JEV">GitHub</a>
 </div></nav>
 
@@ -259,37 +258,6 @@
     <li>UniPi's number is a third-party measurement reported in the UVA paper.</li>
     <li>OnePass is measured by us with HF eager; a vLLM prefill of the same backbone takes 75 ms (p50) on its own.</li>
   </ul></details>
-</div></section>
-
-<section id="try"><div class="wrap">
-  <div class="kicker">Try it</div>
-  <h2>Say these to the demo</h2>
-  <p class="lede">These are the sentences in the live recording. Press 重置场景 (reset) before each one. Small moves such as 向左移一点 (move left a bit) or 向上抬高 (raise it) also work.</p>
-  <div class="cmds">
-    <div class="cmd"><span class="i">1</span><div><div class="s">把奶油奶酪放进碗里</div><div class="d">"Put the cream cheese in the bowl." Two 4-step blocks, then the model stops itself.</div></div></div>
-    <div class="cmd"><span class="i">2</span><div><div class="s">把酒瓶放到柜子上面</div><div class="d">"Put the wine bottle on top of the cabinet." Grasp, lift, place upright.</div></div></div>
-    <div class="cmd"><span class="i">3</span><div><div class="s">把黑碗放到盘子上</div><div class="d">"Put the black bowl on the plate." Two decisions.</div></div></div>
-    <div class="cmd"><span class="i">4</span><div><div class="s">打开灶台开关</div><div class="d">"Turn on the stove." Grasp the knob, rotate the wrist, release.</div></div></div>
-  </div>
-
-  <h2 style="margin-top:56px">Run it yourself</h2>
-  <div class="steps3">
-    <div><b>1 · Two environments</b>Python 3.11/3.12 for the model server, Python 3.10 for LIBERO. They talk over pipes.</div>
-    <div><b>2 · One checkpoint</b>LoRA + head weights (~137 MB, release coming soon). Qwen3.5-4B and Whisper-small come from the Hub.</div>
-    <div><b>3 · Open the page</b>Chrome or Edge on localhost (or an SSH tunnel), turn on the mic, and speak.</div>
-  </div>
-  <pre><button class="copy">Copy</button><span class="c"># model server: Python 3.11/3.12; simulator: Python 3.10 (+ LIBERO)</span>
-python3 -m venv .venv-demo && .venv-demo/bin/pip install -r requirements.txt
-python3.10 -m venv .venv-sim && .venv-sim/bin/pip install -r requirements-sim.txt
-
-source .venv-demo/bin/activate
-python -m onepass_demo.server --port 8765 \
-  --base-model Qwen/Qwen3.5-4B \
-  --ckpt-path checkpoints/onepass_rua_4b_preview.pt \
-  --whisper-model openai/whisper-small \
-  --sim-python .venv-sim/bin/python
-<span class="c"># then open http://127.0.0.1:8765</span></pre>
-  <p class="note">Full instructions, single-step inference without the simulator, and the video tooling are in the <a href="https://github.com/Argo-RUA/RUA-JEV#-quick-start">README</a>. The preview checkpoint is trained only on the LIBERO-Goal tabletop scene.</p>
 </div></section>
 
 <section id="limits"><div class="wrap">
